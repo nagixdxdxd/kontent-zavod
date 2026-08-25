@@ -37,19 +37,19 @@ else
   CHANGED=$(git diff --name-only "$BEFORE"..HEAD)
 fi
 
-# Пересборка нужна при смене зависимостей/образа; при правках кода — рестарт
-# (код примонтирован с хоста, процессы его подхватят); при правках .env —
-# пересоздание. Остальное не трогаем, чтобы не ронять идущие генерации.
+# Пересборка — при смене зависимостей/образа; рестарт — только при правках
+# .py/миграций (HTML панели читается с диска на каждый запрос, а рестарт
+# worker посреди съёмки убивает идущую задачу); .env — пересоздание.
 if echo "$CHANGED" | grep -qE '^(pyproject\.toml|Dockerfile|docker-compose.*\.yml)$'; then
   echo ">>> изменилась сборка — пересобираю app и worker"
   $SSH "cd $APP_DIR && nohup docker compose up -d --build app worker > /tmp/kz_build.log 2>&1 &"
-elif echo "$CHANGED" | grep -qE '^(app/|alembic/|docs/orchestration\.html)'; then
+elif echo "$CHANGED" | grep -qE '^app/.*\.py$|^alembic/'; then
   echo ">>> код изменился — рестарт app и worker"
   $SSH "cd $APP_DIR && docker compose restart app worker"
 elif [ -n "$ENV_CHANGED" ]; then
   echo ">>> изменился только .env — пересоздаю app и worker (env читается при создании)"
   $SSH "cd $APP_DIR && docker compose up -d app worker"
 else
-  echo ">>> код не менялся ($CHANGED) — рестарт не нужен"
+  echo ">>> python-код не менялся — рестарт не нужен"
 fi
 echo "PUSH DONE"
