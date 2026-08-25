@@ -11,8 +11,10 @@ REMOTE=server
 APP_DIR=/home/gnomeuser/kontent-zavod
 # Парольная auth на сервере; чтобы git не вис на интерактивном запросе,
 # пароль подставляет sshpass через GIT_SSH_COMMAND.
+# ВНИМАНИЕ: в переменной $SSH кавычки вокруг пароля НЕ ставить — при раскрытии
+# переменной шелл их не перепарсивает, и sshpass получает пароль с кавычками.
 export GIT_SSH_COMMAND="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no"
-SSH="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.98"
+SSH="sshpass -p Admin12345 ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.98"
 
 echo ">>> .env на сервер (отдельно от git)"
 # --itemize-changes: узнаём, реально ли .env поменялся. Правка .env требует
