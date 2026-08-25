@@ -46,8 +46,10 @@ if echo "$CHANGED" | grep -qE '^(pyproject\.toml|Dockerfile|docker-compose.*\.ym
   echo ">>> изменилась сборка — пересобираю app и worker"
   $SSH "cd $APP_DIR && nohup docker compose up -d --build app worker > /tmp/kz_build.log 2>&1 &"
 elif [ -n "$ENV_CHANGED" ]; then
+  # --force-recreate: compose не считает env_file частью конфиг-хэша и без
+  # флага отвечает «Running» ничего не пересоздав — env остаётся старым.
   echo ">>> изменился .env — пересоздаю app и worker (env читается при создании; код едет тем же каталогом)"
-  $SSH "cd $APP_DIR && docker compose up -d app worker"
+  $SSH "cd $APP_DIR && docker compose up -d --force-recreate app worker"
 elif echo "$CHANGED" | grep -qE '^app/.*\.py$|^alembic/'; then
   echo ">>> код изменился — рестарт app и worker"
   $SSH "cd $APP_DIR && docker compose restart app worker"
