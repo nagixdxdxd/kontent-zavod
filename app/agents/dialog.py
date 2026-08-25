@@ -12,6 +12,7 @@ from loguru import logger
 from app.agents._utils import load_prompt, parse_llm_json
 from app.agents.context import build_for_brief
 from app.agents.llm import complete
+from app.config import settings
 from app.refs import notes_block
 
 _PROMPT = load_prompt("dialog")
@@ -40,7 +41,8 @@ async def make_dialog(
         min_turns=min_turns,
         max_turns=max_turns,
     )
-    raw = await complete(prompt, max_tokens=3000)
+    raw = await complete(prompt, max_tokens=3000,
+                         model=settings.scriptwriter_model or None)
     data = parse_llm_json(raw)
     if not isinstance(data, list):
         raise ValueError(f"сценарист вернул не список реплик: {raw[:200]}")

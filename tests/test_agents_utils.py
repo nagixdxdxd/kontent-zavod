@@ -134,3 +134,66 @@ def test_qc_check_handles_bad_llm_output() -> None:
     assert result["passed"] is False
     assert result["score"] == 0.0
     assert any("parser" in i for i in result["issues"])
+
+
+def test_complete_disables_reasoning_and_retries() -> None:
+    """llm.complete should send reasoning: {effort: none} for openrouter and retry on errors."""
+    from unittest.mock import MagicMock
+    from app.agents import llm
+
+    fake_resp = MagicMock()
+    fake_choice = MagicMock()
+    fake_choice.message.content = '{"ok": true}'
+    fake_resp.choices = [fake_choice]
+
+    mock_create = AsyncMock(side_effect=[Exception("transient network error"), fake_resp])
+
+    with patch.object(llm._client.chat.completions, "create", new=mock_create):
+        res = asyncio.run(llm.complete("test prompt", max_tokens=1000, retries=2))
+
+    assert res == '{"ok": true}'
+    assert mock_create.await_count == 2
+    # Verify reasoning: effort: none is sent in extra_body
+    call_kwargs = mock_create.call_args_list[0].kwargs
+    assert call_kwargs.get("extra_body") == {"reasoning": {"effort": "none"}}
+
+
+def test_complete_raises_on_empty_choices() -> None:
+    """llm.complete should raise RuntimeError when choices list is empty."""
+    from unittest.mock import MagicMock
+    from app.agents import llm
+
+    fake_resp = MagicMock()
+    fake_resp.choices = []
+    fake_resp.error = {"message": "provider rejected input"}
+
+    mock_create = AsyncMock(return_value=fake_resp)
+
+    with patch.object(llm._client.chat.completions, "create", new=mock_create):
+        with pytest.raises(RuntimeError, match="провайдер|модель не ответила"):
+            asyncio.run(llm.complete("test prompt", max_tokens=1000, retries=1))
+
+
+def test_scriptwriters_use_dedicated_model() -> None:
+    """Сценаристы (история/диалог) идут через settings.scriptwriter_model —
+    младший Sonnet, а не общий openrouter_model (задача #46)."""
+    from app.agents import dialog, story
+
+    captured: dict[str, str | None] = {}
+
+    async def fake_complete(prompt: str, *, max_tokens: int, model: str | None = None) -> str:
+        captured["model"] = model
+        return "[]"  # пустой список — агент упадёт валидацией, модель уже записана
+
+    with patch.object(story, "complete", new=fake_complete), \
+         patch.object(story, "notes_block", new=AsyncMock(return_value="")):
+        with pytest.raises(ValueError):
+            asyncio.run(story.make_story("тема", min_shots=1, max_shots=2))
+    assert captured["model"] == "anthropic/claude-sonnet-4.5"
+
+    with patch.object(dialog, "complete", new=fake_complete), \
+         patch.object(dialog, "notes_block", new=AsyncMock(return_value="")):
+        with pytest.raises(ValueError):
+            asyncio.run(dialog.make_dialog("тема", min_turns=1, max_turns=2))
+    assert captured["model"] == "anthropic/claude-sonnet-4.5"
+

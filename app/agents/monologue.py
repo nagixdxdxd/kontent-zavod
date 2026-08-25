@@ -12,6 +12,7 @@ from loguru import logger
 from app.agents._utils import load_prompt, parse_llm_json
 from app.agents.context import build_for_brief
 from app.agents.llm import complete
+from app.config import settings
 
 _PROMPT = load_prompt("monologue")
 
@@ -49,7 +50,8 @@ async def make_monologue(brief: str, *, min_parts: int = 3, max_parts: int = 8) 
         min_parts=min_parts,
         max_parts=max_parts,
     )
-    raw = await complete(prompt, max_tokens=1600)
+    raw = await complete(prompt, max_tokens=1600,
+                         model=settings.scriptwriter_model or None)
     data = parse_llm_json(raw)
     lines = [str(x).strip() for x in data if str(x).strip()] if isinstance(data, list) else []
     if not lines:

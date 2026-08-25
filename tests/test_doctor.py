@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -114,6 +115,23 @@ class _FakeClient:
         self.chat = SimpleNamespace(completions=_FakeCompletions())
 
 
+class _FlakyThenOkCompletions:
+    """Первый вызов — транзиентный 404 OpenRouter (пустые choices + поле
+    error), второй — нормальный ответ."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if len(self.calls) == 1:
+            return SimpleNamespace(
+                choices=[],
+                error={"message": "No endpoints found matching your data policy"})
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=_msg(content="пережил чих OpenRouter"))])
+
+
 async def test_diagnose_runs_tool_then_answers(project, monkeypatch):
     monkeypatch.setattr(doctor.settings, "openrouter_api_key", "sk-test")
     client = _FakeClient()
@@ -214,3 +232,95 @@ async def test_restart_service_validates_name(project):
     assert "только app или worker" in await doctor._tool_restart_service("postgres")
     assert "stub restart worker" == await doctor._tool_restart_service("worker")
     assert "stub app restart" == await doctor._tool_restart_service("app")
+
+
+# ---------- дисциплина расследования ----------
+
+class _BailoutThenDigCompletions:
+    """Сначала отмахивается («пришлите лог»), после пинка роет и отвечает."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        n = len(self.calls)
+        if n == 1:
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=_msg(content="Пришлите полный текст ошибки, я ничего не вижу."))])
+        if n == 2:
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=_msg(tool_calls=[_tool_call("read_file", {"path": "app/main.py"})]))])
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=_msg(content="Нашёл: POLL_TIMEOUT пуст."))])
+
+
+async def test_diagnose_nudges_early_bailout(project, monkeypatch):
+    monkeypatch.setattr(doctor.settings, "openrouter_api_key", "sk-test")
+    completions = _BailoutThenDigCompletions()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+
+    result = await doctor.diagnose("Сборка остановилась: empty LLM response", client=client)
+
+    assert result["answer"] == "Нашёл: POLL_TIMEOUT пуст."
+    assert result["tools"] == ["read_file"]
+    # После отмашки модель получила пинок с остатком шагов, а не ушла к человеку.
+    second_call_msgs = completions.calls[1]["messages"]
+    nudge = [m for m in second_call_msgs
+             if m.get("role") == "user" and "Осталось шагов" in m.get("content", "")]
+    assert nudge, "пинка продолжить расследование не было"
+    # Отмашка не обрывает диалог: всего три вызова модели.
+    assert len(completions.calls) == 3
+
+
+async def test_diagnose_sends_reasoning_off(project, monkeypatch):
+    """Вызовы доктора через OpenRouter глушат reasoning — иначе токены уходят
+    в скрытый монолог, а ответ приходит пустым (задача #46)."""
+    monkeypatch.setattr(doctor.settings, "openrouter_api_key", "sk-test")
+    client = _FakeClient()
+    await doctor.diagnose("почему падает воркер?", client=client)
+    for call in client.chat.completions.calls:
+        assert call.get("extra_body") == {"reasoning": {"effort": "none"}}
+
+
+async def test_diagnose_respects_max_rounds_setting(project, monkeypatch):
+    monkeypatch.setattr(doctor.settings, "openrouter_api_key", "sk-test")
+    monkeypatch.setattr(doctor.settings, "doctor_max_rounds", 2)
+
+    class _AlwaysToolCompletions:
+        """Всегда зовёт инструмент; на вынужденный финал (без tools) отвечает текстом."""
+
+        def __init__(self):
+            self.calls = []
+
+        async def create(self, **kwargs):
+            self.calls.append(kwargs)
+            if "tools" not in kwargs:
+                return SimpleNamespace(choices=[SimpleNamespace(
+                    message=_msg(content="всё, что успел найти"))])
+            call_id = f"c{len(self.calls)}"
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=_msg(tool_calls=[_tool_call("list_dir", {"path": "."}, call_id=call_id)]))])
+
+    completions = _AlwaysToolCompletions()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    result = await doctor.diagnose("разбери всё", client=client)
+
+    assert result["tools"] == ["list_dir", "list_dir"]
+    assert result["answer"] == "всё, что успел найти"
+    assert len(completions.calls) == 3  # 2 круга с инструментами + финал без них
+
+
+async def test_diagnose_retries_transient_404(project, monkeypatch):
+    """Транзиентный отказ OpenRouter (пустые choices + поле error, как
+    «No endpoints found matching your data policy» у kimi-k3) не убивает
+    диагностику — вызов модели повторяется."""
+    monkeypatch.setattr(doctor.settings, "openrouter_api_key", "sk-test")
+    monkeypatch.setattr(doctor.asyncio, "sleep", AsyncMock())  # не ждём backoff
+    completions = _FlakyThenOkCompletions()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+
+    result = await doctor.diagnose("что сломалось?", client=client)
+
+    assert result["answer"] == "пережил чих OpenRouter"
+    assert len(completions.calls) == 2

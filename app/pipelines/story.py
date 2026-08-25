@@ -89,6 +89,8 @@ def _human(exc: Exception) -> str:
         return "провайдер ограничил частоту запросов, попробуйте позже"
     if "elevenlabs" in text:
         return "не отвечает озвучка"
+    if "empty llm response" in text or "модель не ответила" in text:
+        return "нейросеть не смогла сформировать сценарий, попробуйте перезапустить задачу (/retry)"
     return str(exc)[:200]
 
 

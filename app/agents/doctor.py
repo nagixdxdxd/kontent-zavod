@@ -29,13 +29,13 @@ import aiohttp
 from loguru import logger
 from openai import AsyncOpenAI
 
+from app.agents.llm import build_extra_body
 from app.config import settings
 
 # Корень проекта внутри контейнера (/app). Вынесено в константу, чтобы тесты
 # могли подменить каталог и не таскать весь репозиторий.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-_MAX_ROUNDS = 8            # сколько шагов «подумал → посмотрел» на один вопрос
 _MAX_ANSWER_TOKENS = 4096
 _READ_MAX_LINES = 400      # больше не отдаём за раз — бережём контекст и деньги
 _SEARCH_MAX_HITS = 40
@@ -104,6 +104,19 @@ remotion.
 прямо скажи, какую команду выполнить (например, docker compose logs worker \
 --tail=200).
 
+Бюджет и дисциплина расследования (это важнее всего остального):
+- На один вопрос у тебя до {max_rounds} шагов с инструментами. Это много — \
+не экономь их, но и не трать впустую.
+- Ошибка конвейера расследуется строго по цепочке: recent_errors → task_log \
+по номеру упавшей задачи → search_code по точной строке ошибки → read_file \
+найденных файлов. Пока цепочка не пройдена, диагноза нет.
+- НИКОГДА не проси у человека то, что можешь взять сам инструментами: текст \
+ошибки задачи, её хронологию, код. Ответ «пришлите мне лог» после первого же \
+инструмента — это провал работы. Просить человека можно, только когда \
+инструменты исчерпаны или данных физически нет (например, нужны docker-логи).
+- Часть данных недоступна — давай диагноз по найденному и честно помечай, \
+что это гипотеза, а не молчи и не отмахивайся.
+
 Как отвечать (по-русски, коротко и по делу):
 1. ПРИЧИНА — одной-двумя фразами, что сломалось.
 2. ГДЕ — файл и место в коде (покажи, что ты туда смотрел).
@@ -128,6 +141,21 @@ apply_fix должен совпадать с файлом побуквенно, 
 код), а если и этого мало — честно скажи, чего не хватает, и попроси прислать \
 это следующим сообщением.
 """
+
+# Модель иногда «сдаётся» после первого инструмента: отвечает просьбой прислать
+# лог, хотя сама до него не дошла. Ловим такие ответы и пинаем продолжить —
+# человеку пишем только когда инструменты реально исчерпаны.
+_MAX_NUDGES = 2
+_BAILOUT_RE = re.compile(
+    r"(пришли\b|пришлите|пришлёте|скинь\b|скиньте|покажите|уточните|уточни\b|"
+    r"не успел|не удалось докопаться|не хватает данных|недостаточно данных|обрезан)",
+    re.IGNORECASE)
+_NUDGE = (
+    "Стоп. Ты просишь у человека данные, до которых можешь дойти сам. "
+    "Продолжи расследование инструментами: task_log по номеру упавшей задачи, "
+    "search_code по точной строке ошибки, read_file найденных файлов. "
+    "Осталось шагов: {left}. Просить человека — только когда инструменты исчерпаны."
+)
 
 _TOOLS: list[dict[str, Any]] = [
     {
@@ -311,6 +339,35 @@ def _client() -> AsyncOpenAI:
 
 def _doctor_model() -> str:
     return settings.doctor_model or settings.openrouter_model
+
+
+_LLM_RETRIES = 3
+
+
+async def _chat(ai: Any, **kwargs: Any) -> Any:
+    """Один вызов модели с повторами. OpenRouter иногда отвечает транзиентным
+    404 («No endpoints found matching your data policy») — через минуту тот же
+    запрос проходит. Без повтора вся диагностика умирала от одного такого чиха.
+    """
+    last: Exception | None = None
+    for attempt in range(1, _LLM_RETRIES + 1):
+        try:
+            resp = await ai.chat.completions.create(**kwargs)
+        except Exception as exc:
+            last = exc
+        else:
+            if resp.choices:
+                return resp
+            # Отказ OpenRouter приходит в поле error при пустых choices — без
+            # проверки снаружи это выглядело бы как мусорный AttributeError.
+            error = getattr(resp, "error", None) or {}
+            msg_err = error.get("message") if isinstance(error, dict) else str(error)
+            last = RuntimeError(f"модель не ответила: {msg_err or resp}")
+        if attempt < _LLM_RETRIES:
+            logger.warning("doctor: вызов модели не удался (попытка {}/{}): {}",
+                           attempt, _LLM_RETRIES, last)
+            await asyncio.sleep(1.0 * attempt)
+    raise last or RuntimeError("модель не ответила")
 
 
 # ---------- инструменты ----------
@@ -718,7 +775,9 @@ async def diagnose(
         raise RuntimeError("OPENROUTER_API_KEY не задан — диагносту не к кому обратиться")
 
     model = _doctor_model()
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    max_rounds = max(1, settings.doctor_max_rounds)
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": _SYSTEM_PROMPT.format(max_rounds=max_rounds)}]
     messages.extend(_sanitize_history(history))
 
     if images:
@@ -731,22 +790,30 @@ async def diagnose(
     ai = client or _client()
     used: list[str] = []
     tools = _active_tools()
+    nudges_left = _MAX_NUDGES
 
-    for _round in range(_MAX_ROUNDS):
-        resp = await ai.chat.completions.create(
-            model=model,
-            messages=messages,
-            tools=tools,
-            max_tokens=_MAX_ANSWER_TOKENS,
-        )
-        # Как в llm.complete_with_images: отказ OpenRouter приходит в поле
-        # error при пустых choices, и без проверки снаружи это выглядит мусором.
-        if not resp.choices:
-            error = getattr(resp, "error", None) or {}
-            raise RuntimeError(f"модель не ответила: {error.get('message') or resp}")
+    for _round in range(max_rounds):
+        resp = await _chat(ai, model=model, messages=messages, tools=tools,
+                           max_tokens=_MAX_ANSWER_TOKENS,
+                           extra_body=build_extra_body())
         msg = resp.choices[0].message
         if not msg.tool_calls:
-            return {"answer": (msg.content or "").strip(), "tools": used, "model": model}
+            answer = (msg.content or "").strip()
+            # Ранняя сдача: просит прислать то, что может взять сам, а шаги ещё
+            # есть. Пинаем продолжить, но не больше пары раз за вопрос.
+            if (nudges_left and answer and len(used) < 3
+                    and _round + 1 < max_rounds and _BAILOUT_RE.search(answer)):
+                nudges_left -= 1
+                logger.info(
+                    "doctor: ранняя сдача после {} инструментов — пинаю копать дальше",
+                    len(used))
+                messages.append({"role": "assistant", "content": answer})
+                messages.append({
+                    "role": "user",
+                    "content": _NUDGE.format(left=max_rounds - _round - 1),
+                })
+                continue
+            return {"answer": answer, "tools": used, "model": model}
 
         messages.append({
             "role": "assistant",
@@ -765,12 +832,12 @@ async def diagnose(
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
     # Круги закончились, а модель всё ещё зовёт инструменты — просим итог без них.
-    resp = await ai.chat.completions.create(
-        model=model, messages=messages, max_tokens=_MAX_ANSWER_TOKENS)
-    if resp.choices:
-        answer = (resp.choices[0].message.content or "").strip()
-    else:
-        answer = ""
+    resp = await _chat(ai, model=model, messages=messages,
+                       max_tokens=_MAX_ANSWER_TOKENS,
+                       extra_body=build_extra_body())
+    answer = (resp.choices[0].message.content or "").strip()
     if not answer:
-        answer = "Не успел докопаться за отведённые шаги. Уточни вопрос или пришли лог — продолжу."
+        seen = ", ".join(used) if used else "инструменты не вызывались"
+        answer = (f"Не успел докопаться за {max_rounds} шагов ({seen}). "
+                  "Уточни вопрос или пришли лог — продолжу.")
     return {"answer": answer, "tools": used, "model": model}

@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1"
 
+    # Модель сценаристов (история/диалог/монолог/legacy-скрипт). Sonnet 5 на
+    # длинных промптах с базой знаний сжигал весь max_tokens на скрытое
+    # рассуждение и возвращал пустой ответ (задача #46, «empty LLM response»).
+    # Младший Sonnet пишет сценарий сразу. Пусто — берётся openrouter_model.
+    scriptwriter_model: str = "anthropic/claude-sonnet-4.5"
+
     elevenlabs_api_key: str = ""
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
@@ -141,8 +147,12 @@ class Settings(BaseSettings):
     # действует dashboard_token.
     doctor_token: str = ""
     # Модель OpenRouter для диагноста. Пустая — берётся openrouter_model (нужна
-    # модель с vision и tool calling, например anthropic/claude-sonnet-5).
+    # модель с vision и tool calling, например anthropic/claude-sonnet-4.5).
     doctor_model: str = ""
+    # Сколько шагов «подумал → посмотрел инструментом» у доктора на один вопрос.
+    # Восьми мало: цепочка «ошибки задач → хронология → поиск по коду → чтение
+    # файлов → правка → тесты → рестарт → diff» сама по себе длиннее.
+    doctor_max_rounds: int = 12
     # True — доктор чинит прямо на сервере (apply_fix → тесты → перезапуск,
     # git-снапшот с откатом). False — только диагностика и патч текстом.
     doctor_allow_write: bool = True

@@ -37,18 +37,20 @@ else
   CHANGED=$(git diff --name-only "$BEFORE"..HEAD)
 fi
 
-# Пересборка — при смене зависимостей/образа; рестарт — только при правках
-# .py/миграций (HTML панели читается с диска на каждый запрос, а рестарт
-# worker посреди съёмки убивает идущую задачу); .env — пересоздание.
+# Пересборка — при смене зависимостей/образа; пересоздание (up -d) — при
+# правках .env, потому что env_file читается только при создании контейнера,
+# а restart её не видит. Пересоздание при этом подхватывает и код: исходники
+# примонтированы volume'ом. Голый restart — только когда тронут исключительно
+# код (.py/миграции), и он мягче для идущих задач воркера.
 if echo "$CHANGED" | grep -qE '^(pyproject\.toml|Dockerfile|docker-compose.*\.yml)$'; then
   echo ">>> изменилась сборка — пересобираю app и worker"
   $SSH "cd $APP_DIR && nohup docker compose up -d --build app worker > /tmp/kz_build.log 2>&1 &"
+elif [ -n "$ENV_CHANGED" ]; then
+  echo ">>> изменился .env — пересоздаю app и worker (env читается при создании; код едет тем же каталогом)"
+  $SSH "cd $APP_DIR && docker compose up -d app worker"
 elif echo "$CHANGED" | grep -qE '^app/.*\.py$|^alembic/'; then
   echo ">>> код изменился — рестарт app и worker"
   $SSH "cd $APP_DIR && docker compose restart app worker"
-elif [ -n "$ENV_CHANGED" ]; then
-  echo ">>> изменился только .env — пересоздаю app и worker (env читается при создании)"
-  $SSH "cd $APP_DIR && docker compose up -d app worker"
 else
   echo ">>> python-код не менялся — рестарт не нужен"
 fi
