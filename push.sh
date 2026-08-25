@@ -15,8 +15,12 @@ export GIT_SSH_COMMAND="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no"
 SSH="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.98"
 
 echo ">>> .env на сервер (отдельно от git)"
-sshpass -p 'Admin12345' rsync -az -e "ssh -o StrictHostKeyChecking=no" \
-  .env "gnomeuser@213.155.9.98:$APP_DIR/.env"
+# --itemize-changes: узнаём, реально ли .env поменялся. Правка .env требует
+# ПЕРЕСОЗДАНИЯ контейнера (docker compose up -d): env_file читается при
+# создании, restart её не подхватывает.
+ENV_CHANGED=$(sshpass -p 'Admin12345' rsync -az --itemize-changes \
+  -e "ssh -o StrictHostKeyChecking=no" \
+  .env "gnomeuser@213.155.9.98:$APP_DIR/.env")
 
 BEFORE=$(git ls-remote "$REMOTE" refs/heads/main | awk '{print $1}')
 echo ">>> git push $REMOTE main (было: ${BEFORE:-первый пуш})"
@@ -32,14 +36,17 @@ else
 fi
 
 # Пересборка нужна при смене зависимостей/образа; при правках кода — рестарт
-# (код примонтирован с хоста, процессы его подхватят). Остальное — без рестарта,
-# чтобы не ронять идущие генерации.
+# (код примонтирован с хоста, процессы его подхватят); при правках .env —
+# пересоздание. Остальное не трогаем, чтобы не ронять идущие генерации.
 if echo "$CHANGED" | grep -qE '^(pyproject\.toml|Dockerfile|docker-compose.*\.yml)$'; then
   echo ">>> изменилась сборка — пересобираю app и worker"
   $SSH "cd $APP_DIR && nohup docker compose up -d --build app worker > /tmp/kz_build.log 2>&1 &"
 elif echo "$CHANGED" | grep -qE '^(app/|alembic/|docs/orchestration\.html)'; then
   echo ">>> код изменился — рестарт app и worker"
   $SSH "cd $APP_DIR && docker compose restart app worker"
+elif [ -n "$ENV_CHANGED" ]; then
+  echo ">>> изменился только .env — пересоздаю app и worker (env читается при создании)"
+  $SSH "cd $APP_DIR && docker compose up -d app worker"
 else
   echo ">>> код не менялся ($CHANGED) — рестарт не нужен"
 fi
