@@ -1,0 +1,16 @@
+google/veo-3.1-lite | COMPLETED | cost=$0.4 | 2148743b
+bytedance/seedance-1-5-pro | COMPLETED | cost=$0.5184 | 6573557b
+x-ai/grok-imagine-video | COMPLETED | cost=$0.7 | 1816146b
+bytedance/seedance-2.0-fast | COMPLETED | cost=$1.2096 | 2541067b
+google/veo-3.1-fast | FAILED | Video generation completed with no output (content may have been filtered)
+alibaba/happyhorse-1.0 | COMPLETED | cost=$0.988 | 1991888b
+alibaba/happyhorse-1.1 | COMPLETED | cost=$0.988 | 2631847b
+alibaba/wan-2.6 | COMPLETED | cost=$0.8 | 2406688b
+alibaba/wan-2.7 | COMPLETED | cost=$1 | 7048554b
+kwaivgi/kling-video-o1 | COMPLETED | cost=$1.12 | 13345940b
+kwaivgi/kling-v3.0-std | COMPLETED | cost=$1.26 | 7080537b
+bytedance/seedance-2.0 | COMPLETED | cost=$1.512 | 2438496b
+kwaivgi/kling-v3.0-pro | COMPLETED | cost=$1.68 | 3512366b
+=== ALL DONE ===
+google_veo-3.1 | FAILED (filtered)
+openai_sora-2-pro | COMPLETED | cost=$2.4

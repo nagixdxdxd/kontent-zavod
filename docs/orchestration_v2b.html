@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Контент-завод WTO — Карта оркестрации</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ================================================================
+   TOKEN SYSTEM — Warm Editorial · Graphite + Champagne Brass
+   ================================================================ */
+:root {
+  /* Backgrounds */
+  --bg:    #0f0d0a;
+  --bg2:   #181410;
+  --panel: rgba(28,23,17,.90);
+  --panel2:#1d1914;
+
+  /* Structure */
+  --line:  rgba(180,152,100,.10);
+  --line2: rgba(180,152,100,.20);
+
+  /* Typography */
+  --txt:  #ede8df;
+  --mut:  #8a7d6c;
+  --dim:  #57503f;
+
+  /* ── Brand palette (replaces cyberpunk primaries) ──
+     JS reads these via getComputedStyle — semantics preserved,
+     hues shifted to premium warm spectrum.               */
+  --cyan:   #c9a96e;   /* Champagne brass  — primary accent / selected / mono */
+  --amber:  #d4912c;   /* Deep amber       — active / process                 */
+  --green:  #82b892;   /* Sage green       — done / success                   */
+  --blue:   #7ea5c4;   /* Dusty steel      — media services                   */
+  --violet: #a68fbe;   /* Dusty lavender   — LLM agents                       */
+  --red:    #c47070;   /* Muted rose       — error                             */
+
+  --ease: cubic-bezier(.25,.46,.45,.94);
+}
+
+/* ---- Reset & base ---- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--txt);
+  font: 14px/1.5 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont,
+        'Segoe UI', Roboto, Arial, sans-serif;
+  overflow: hidden;
+}
+
+/* ================================================================
+   APP SHELL
+   ================================================================ */
+.app {
+  display: grid;
+  grid-template-rows: 56px 1fr 132px;
+  grid-template-columns: 1fr 320px;
+  height: 100vh;
+  animation: appFadeIn .5s var(--ease) both;
+}
+@keyframes appFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ================================================================
+   TOP BAR
+   ================================================================ */
+.top {
+  grid-column: 1/3;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg,
+    rgba(12,10,7,.97) 0%,
+    rgba(12,10,7,.65) 100%);
+  backdrop-filter: blur(14px);
+  position: relative;
+  z-index: 10;
+}
+
+.logo { display: flex; align-items: center; gap: 13px; }
+
+.logo .mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid rgba(201,169,110,.38);
+  display: grid;
+  place-items: center;
+  color: var(--cyan);
+  background: rgba(201,169,110,.055);
+  box-shadow: 0 0 14px rgba(201,169,110,.12) inset;
+  flex: none;
+}
+.logo .mark svg { width: 15px; height: 15px; }
+
+.logo .t1 {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  font-size: 15.5px;
+  letter-spacing: .05px;
+  color: var(--txt);
+  line-height: 1.2;
+}
+.logo .t2 {
+  font-size: 8.5px;
+  letter-spacing: 2.2px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 500;
+  margin-top: 2px;
+}
+.brand { color: var(--cyan); }
+
+/* Stats row */
+.stats { display: flex; gap: 6px; margin-left: auto; }
+
+.stat {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px 14px;
+  background: rgba(255,255,255,.010);
+  text-align: left;
+  min-width: 76px;
+}
+.stat .k {
+  font-size: 8.5px;
+  letter-spacing: 1.8px;
+  color: var(--mut);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.stat .v {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.4px;
+  color: var(--txt);
+  line-height: 1.15;
+  margin-top: 1px;
+}
+.stat .v.good { color: var(--green); }
+
+/* Clock */
+.clock { margin-left: 16px; text-align: right; }
+.clock .time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: .3px;
+  font-size: 14px;
+}
+.clock .sys {
+  font-size: 8.5px;
+  letter-spacing: 1.3px;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-end;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+.clock .sys i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: pulse 1.8s infinite;
+  flex: none;
+}
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0 0   rgba(130,184,146,.55); }
+  70%  { box-shadow: 0 0 0 6px rgba(130,184,146, .0); }
+  100% { box-shadow: 0 0 0 0   rgba(130,184,146, .0); }
+}
+
+/* ================================================================
+   STAGE / MAP
+   ================================================================ */
+.stage {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 980px 560px at 50% 42%,
+      #1e1a13 0%, #0f0d0a 72%),
+    #0f0d0a;
+}
+
+/* Subtle warm grid texture */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle, rgba(180,152,100,.055) 1px, transparent 1px);
+  background-size: 44px 44px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ---- Core ---- */
+.core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: radial-gradient(circle at 50% 45%,
+    rgba(201,169,110,.10),
+    rgba(15,13,10,.04) 62%);
+  z-index: 2;
+}
+.core .ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(201,169,110,.18);
+}
+.core .ring.r1 { inset: 0;    animation: spin 30s linear infinite; }
+.core .ring.r2 {
+  inset: 22px;
+  border-color: rgba(201,169,110,.09);
+  animation: spin 22s linear infinite reverse;
+}
+.core .hex {
+  width: 46px;
+  height: 46px;
+  border: 1.5px solid var(--cyan);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: rgba(201,169,110,.08);
+  box-shadow: 0 0 22px rgba(201,169,110,.24);
+  animation: breathe 4s ease-in-out infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe {
+  0%,100% { box-shadow: 0 0 18px rgba(201,169,110,.18); }
+  50%      { box-shadow: 0 0 38px rgba(201,169,110,.50); }
+}
+.core.busy .hex {
+  border-color: var(--amber);
+  background: rgba(212,145,44,.10);
+  box-shadow: 0 0 36px rgba(212,145,44,.52);
+}
+
+/* Core label */
+.core-label {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 90px);
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  z-index: 2;
+}
+.core-label .l1 {
+  font-weight: 700;
+  letter-spacing: .4px;
+  font-size: 13.5px;
+  color: var(--txt);
+}
+.core-label .l2 {
+  font-size: 10.5px;
+  color: var(--mut);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  margin-top: 3px;
+  letter-spacing: .5px;
+}
+.core-label .l2 i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  flex: none;
+  transition: background .4s;
+}
+
+/* ---- Agent nodes ---- */
+.node {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  width: 184px;
+  cursor: pointer;
+  border: 1px solid rgba(180,152,100,.14);
+  border-radius: 11px;
+  background: rgba(24,19,14,.90);
+  backdrop-filter: blur(10px);
+  padding: 11px 13px;
+  transition:
+    transform   .18s var(--ease),
+    border-color .26s,
+    box-shadow   .26s;
+  box-shadow:
+    0 4px 24px rgba(0,0,0,.38),
+    0 1px 0 rgba(255,255,255,.025) inset;
+  z-index: 2;
+  animation: nodeIn .55s var(--ease) both;
+}
+@keyframes nodeIn {
+  from { opacity: 0; transform: translate(-50%,-50%) scale(.91); }
+  to   { opacity: 1; transform: translate(-50%,-50%) scale(1);   }
+}
+.node:hover {
+  transform: translate(-50%,-50%) scale(1.032);
+  border-color: rgba(201,169,110,.30);
+  box-shadow:
+    0 6px 32px rgba(0,0,0,.46),
+    0 0 22px rgba(201,169,110,.08);
+}
+
+/* Left accent stripe */
+.node::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: .72;
+}
+
+.node .h { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.node .ab {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .9px;
+  color: var(--c);
+  border: 1px solid var(--c);
+  border-radius: 4px;
+  padding: 1px 5px;
+  opacity: .78;
+  flex: none;
+}
+.node .nm {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--txt);
+  letter-spacing: .08px;
+}
+.node .meta {
+  font-size: 9.5px;
+  color: var(--dim);
+  letter-spacing: .5px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.node .st {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 9px;
+  letter-spacing: .9px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 600;
+  transition: color .25s;
+}
+.node .st i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex: none;
+  transition: background .25s, box-shadow .25s;
+}
+
+/* Node states */
+.node.idle .st i  { background: var(--dim); }
+.node.idle .st    { color: var(--dim); }
+
+.node.done {
+  border-color: rgba(130,184,146,.32);
+  box-shadow:
+    0 4px 24px rgba(0,0,0,.36),
+    0 0 18px rgba(130,184,146,.08);
+}
+.node.done .st i  { background: var(--green); box-shadow: 0 0 7px var(--green); }
+.node.done .st    { color: var(--green); }
+
+.node.active {
+  border-color: rgba(212,145,44,.52);
+  box-shadow:
+    0 4px 24px rgba(0,0,0,.42),
+    0 0 30px rgba(212,145,44,.18);
+}
+.node.active .st i {
+  background: var(--amber);
+  box-shadow: 0 0 9px var(--amber);
+  animation: blink .9s infinite;
+}
+.node.active .st  { color: var(--amber); }
+@keyframes blink { 50% { opacity: .28; } }
+
+.node.sel {
+  outline: 1.5px solid rgba(201,169,110,.55);
+  outline-offset: 3px;
+}
+
+/* Animated dot on edges */
+.flowdot {
+  fill: var(--amber);
+  filter: drop-shadow(0 0 4px var(--amber));
+}
+
+/* ================================================================
+   INSPECTOR
+   ================================================================ */
+.inspector {
+  border-left: 1px solid var(--line);
+  background: linear-gradient(180deg,
+    rgba(11,9,7,.78) 0%,
+    rgba(11,9,7,.42) 100%);
+  padding: 20px 18px;
+  overflow: auto;
+}
+.inspector h2 {
+  font-size: 9px;
+  letter-spacing: 2.4px;
+  color: var(--dim);
+  text-transform: uppercase;
+  margin: 0 0 18px;
+  font-weight: 700;
+}
+.ins-empty {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.72;
+}
+
+.ins-card .title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.ins-card .title .ab {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .9px;
+  border-radius: 4px;
+  padding: 2px 7px;
+  opacity: .82;
+}
+.ins-card .title .nm {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+  color: var(--txt);
+  font-family: 'Playfair Display', Georgia, serif;
+}
+.ins-card .role {
+  color: var(--mut);
+  font-size: 12.5px;
+  margin: 10px 0 18px;
+  line-height: 1.68;
+  border-left: 2px solid var(--line2);
+  padding-left: 12px;
+}
+
+.kv { margin-bottom: 13px; }
+.kv .k {
+  font-size: 8px;
+  letter-spacing: 1.9px;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+.kv .v { font-size: 12.5px; color: var(--txt); line-height: 1.55; }
+.kv .v.mono {
+  font-family: ui-monospace, Menlo, 'Courier New', monospace;
+  font-size: 11.5px;
+  color: var(--cyan);
+  background: rgba(201,169,110,.07);
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(201,169,110,.14);
+  display: inline-block;
+  line-height: 1.6;
+}
+.chip {
+  display: inline-block;
+  font-size: 10.5px;
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  padding: 2px 8px;
+  margin: 2px 3px 2px 0;
+  color: var(--mut);
+}
+
+/* ================================================================
+   LEGEND (inside .stage)
+   ================================================================ */
+.legend {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  background: rgba(10,8,6,.82);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 30px rgba(0,0,0,.32);
+  z-index: 3;
+}
+.legend .lt {
+  font-size: 8px;
+  letter-spacing: 2.2px;
+  color: var(--dim);
+  text-transform: uppercase;
+  margin-bottom: 9px;
+  font-weight: 700;
+}
+.legend .row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  color: var(--mut);
+  margin: 5px 0;
+  letter-spacing: .1px;
+}
+.legend .ln       { width: 24px; height: 0; border-top: 1.5px solid; flex: none; }
+.legend .ln.flow  { border-color: var(--cyan); }
+.legend .ln.done  { border-color: var(--green); }
+.legend .ln.fb    { border-top: 1.5px dashed var(--amber); }
+.legend .ln.hi    { border-top: 1.5px dotted var(--dim); }
+
+/* ================================================================
+   BOTTOM BAR
+   ================================================================ */
+.bottom {
+  grid-column: 1/3;
+  border-top: 1px solid var(--line);
+  background: rgba(9,7,5,.92);
+  display: flex;
+  flex-direction: column;
+  backdrop-filter: blur(8px);
+}
+
+.scen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.scen .lab {
+  font-size: 8.5px;
+  letter-spacing: 2px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.scen .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.sbtn {
+  font-size: 12px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--mut);
+  border-radius: 6px;
+  padding: 6px 13px;
+  cursor: pointer;
+  transition: border-color .18s, color .18s, background .18s;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-family: inherit;
+  letter-spacing: .2px;
+}
+.sbtn .n {
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.sbtn:hover  { border-color: rgba(201,169,110,.38); color: var(--txt); }
+.sbtn.on {
+  border-color: rgba(201,169,110,.48);
+  background: rgba(201,169,110,.07);
+  color: var(--txt);
+}
+
+.run { margin-left: auto; display: flex; gap: 7px; }
+.run button {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 6px 16px;
+  cursor: pointer;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--mut);
+  font-family: inherit;
+  transition: all .18s;
+  letter-spacing: .4px;
+  font-weight: 500;
+}
+.run .start {
+  border-color: rgba(201,169,110,.44);
+  color: var(--cyan);
+  background: rgba(201,169,110,.05);
+}
+.run .start:hover {
+  background: rgba(201,169,110,.12);
+  box-shadow: 0 0 20px rgba(201,169,110,.14);
+}
+.run #btn-reset:hover {
+  border-color: rgba(201,169,110,.24);
+  color: var(--txt);
+}
+
+/* ================================================================
+   TIMELINE
+   ================================================================ */
+.timeline {
+  display: flex;
+  gap: 0;
+  padding: 10px 18px 12px;
+  overflow-x: auto;
+  align-items: flex-start;
+}
+.tl-head {
+  font-size: 8.5px;
+  letter-spacing: 2px;
+  color: var(--dim);
+  text-transform: uppercase;
+  padding-right: 18px;
+  white-space: nowrap;
+  align-self: center;
+  font-weight: 700;
+}
+
+.tstep { min-width: 148px; position: relative; padding-left: 2px; }
+.tstep .tt {
+  font-size: 9.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+.tstep .nm {
+  font-size: 12px;
+  margin: 3px 0 2px;
+  color: var(--mut);
+  font-weight: 500;
+  transition: color .3s;
+}
+.tstep .ag {
+  font-size: 8px;
+  letter-spacing: 1.1px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.tstep .dotline { display: flex; align-items: center; margin: 6px 0; }
+.tstep .d {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex: none;
+  transition: background .3s, box-shadow .3s;
+}
+.tstep .ll {
+  height: 1.5px;
+  flex: 1;
+  background: var(--line2);
+  transition: background .5s;
+}
+.tstep.done .d        { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.tstep.done .nm       { color: var(--txt); }
+.tstep.done .ll       { background: var(--green); }
+.tstep.active .d      { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: blink .9s infinite; }
+.tstep.active .nm     { color: var(--amber); }
+.tstep:last-child .ll { opacity: 0; }
+
+/* Mode badge */
+.badge-mode {
+  position: absolute;
+  right: 18px;
+  top: 10px;
+  font-size: 8.5px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 700;
+}
+.badge-mode b { color: var(--cyan); }
+
+/* ================================================================
+   RESPONSIVE
+   ================================================================ */
+@media(max-width:1100px) {
+  .app { grid-template-columns: 1fr 0; }
+  .inspector { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── TOP BAR ── -->
+  <div class="top">
+    <div class="logo">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M12 2l8 4.5v9L12 22 4 15.5v-9z"/>
+          <circle cx="12" cy="12" r="2.2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="t1">Контент-завод <span class="brand">WTO</span></div>
+        <div class="t2">Карта оркестрации · v1.0 · live</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Агентов</div><div class="v">6</div></div>
+      <div class="stat"><div class="k">Сервисов</div><div class="v">4</div></div>
+      <div class="stat"><div class="k">Активных</div><div class="v" id="s-active">0</div></div>
+      <div class="stat"><div class="k">Очередь</div><div class="v" id="s-queue">0</div></div>
+      <div class="stat"><div class="k">Успех 24ч</div><div class="v good" id="s-succ">—</div></div>
+    </div>
+
+    <div class="clock">
+      <div class="time" id="clock">--:--:--</div>
+      <div class="sys"><i></i><span id="sysmode">СИСТЕМА В НОРМЕ</span></div>
+    </div>
+  </div>
+
+  <!-- ── STAGE / MAP ── -->
+  <div class="stage" id="stage">
+    <svg class="edges" id="edges" preserveAspectRatio="none"></svg>
+
+    <div class="core" id="core">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="hex"></div>
+    </div>
+    <div class="core-label">
+      <div class="l1">Оркестратор</div>
+      <div class="l2"><i id="coredot"></i><span id="corestate">Ожидание задачи</span></div>
+    </div>
+
+    <div class="legend">
+      <div class="lt">Легенда</div>
+      <div class="row"><span class="ln hi"></span> иерархия</div>
+      <div class="row"><span class="ln flow"></span> передача задачи</div>
+      <div class="row"><span class="ln done"></span> выполнено</div>
+      <div class="row"><span class="ln fb"></span> ревью / фидбек</div>
+    </div>
+  </div>
+
+  <!-- ── INSPECTOR ── -->
+  <div class="inspector">
+    <h2>Инспектор агентов · <span id="ins-mode">ожидание</span></h2>
+    <div id="ins-body">
+      <div class="ins-empty">
+        Кликните на узел карты, чтобы увидеть роль агента, входы/выходы, модель и пример задачи.<br><br>
+        Нажмите <b style="color:var(--cyan)">Старт</b> внизу — карта проиграет полный цикл производства урока в реальном порядке этапов.
+      </div>
+    </div>
+  </div>
+
+  <!-- ── BOTTOM ── -->
+  <div class="bottom">
+    <div class="scen">
+      <span class="lab">Сценарий</span>
+      <div class="btns" id="scen-btns"></div>
+      <div class="run">
+        <button class="start" id="btn-start">▶ Старт</button>
+        <button id="btn-reset">Сброс</button>
+      </div>
+    </div>
+    <div style="position:relative">
+      <div class="timeline" id="timeline"><span class="tl-head">Ход выполнения</span></div>
+      <div class="badge-mode" id="badge-mode">режим: <b>демо</b></div>
+    </div>
+  </div>
+
+</div><!-- .app -->
+
+<script>
+// ── topology (наши агенты + сервисы) ──────────────────────────────
+const NODES=[
+ {id:"orch",core:true},
+ {id:"script",ab:"СЦР",nm:"Сценарист",c:"--violet",x:30,y:16,type:"LLM-агент",
+   role:"Кино-сценарист учебного кейса WTO. Пишет диалог Амбассадор/Партнёр/Тренер по законам кино, реплики ≤30 слов.",
+   in:"ТЗ менеджера / транскрипт",out:"Сценарий-диалог",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"«Управляющая лаунжа: маржа просядет. — Амбассадор отрабатывает фактом-якорем.»"},
+ {id:"story",ab:"РАС",nm:"Раскадровка",c:"--violet",x:55,y:11,type:"LLM-агент",
+   role:"Режиссёр раскадровки. Бьёт сценарий на сцены (1 спикер = 1 сцена), считает длительность по pacing-таблице.",
+   in:"Сценарий",out:"JSON-массив сцен",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"Beat реакции 3–6с · Beat работы ≤13с · Beat разбора 15–25с"},
+ {id:"editor",ab:"МНТ",nm:"Монтажёр",c:"--violet",x:80,y:24,type:"LLM-агент",
+   role:"План монтажа: переходы, титры, главы, intro/CTA. Расставляет Unicode-ударения (U+0301) для озвучки.",
+   in:"Сцены + сценарий",out:"Edit plan",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"«догово́р», «кварта́л» — ударения для ElevenLabs"},
+ {id:"illus",ab:"ИЛЛ",nm:"Иллюстратор",c:"--violet",x:88,y:50,type:"LLM → Медиа",
+   role:"Concept artist. Промпт фона без людей (16:9), затем рендер фоновой сцены.",
+   in:"Сцены",out:"Промпт → картинка-фон",model:"prompt: claude-sonnet-4.5 · рендер: Higgsfield Soul",
+   ex:"premium hookah lounge, amber light, empty right corner, 16:9"},
+ {id:"voice",ab:"ГОЛ",nm:"Озвучка",c:"--blue",x:80,y:76,type:"Медиа · сервис",
+   role:"Синтез речи по репликам, отдельный голос на каждую роль. Голос сам ставит ударения по разметке.",
+   in:"Текст реплик",out:"Аудио-дорожки",model:"ElevenLabs multilingual (через прокси)",
+   ex:"voice ambassador / partner / trainer · до 4 параллельно"},
+ {id:"video",ab:"ВИД",nm:"Видео",c:"--blue",x:52,y:88,type:"Медиа · сервис",
+   role:"Two-shot: кадр с двумя персонажами (Soul) → talking-head + lipsync под каждую реплику.",
+   in:"Фон + аудио",out:"Видео-клипы сцен",model:"Higgsfield Soul + Higgsfield Speak",
+   ex:"crop лица → speak → composite обратно в общий кадр"},
+ {id:"render",ab:"СБК",nm:"Сборка",c:"--cyan",x:24,y:80,type:"Инфраструктура",
+   role:"Сшивка сцен встык (fade 0.4с / xfade), нормализация, экспорт 1920×1080.",
+   in:"Клипы + аудио",out:"Готовый MP4",model:"ffmpeg · Remotion 1080p@30 · MinIO(S3)",
+   ex:"xfade=fade:duration=0.4 · -t 30 на сцену"},
+ {id:"qc",ab:"QC",nm:"Контролёр",c:"--violet",x:13,y:54,type:"LLM-агент · vision",
+   role:"Смотрит 5 кадров финала + метаданные, оценивает визуал и полноту. Выдаёт passed / score / issues.",
+   in:"Рендер",out:"QC-отчёт → статус review",model:"OpenRouter · claude-sonnet-4.5 (vision)",
+   ex:"passed=true · score=0.92 · issues:[]"},
+ {id:"arch",ab:"АРХ",nm:"Архивариус",c:"--violet",x:18,y:28,type:"LLM-агент",
+   role:"После приёмки урока превращает кейс в карточку для будущих сценаристов. База учится на себе.",
+   in:"Brief + script",out:"Карточка кейса (JSON)",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"→ notes/sales-knowledge-base/cases/*.md"},
+];
+
+// pipeline order (по шагам steps.py)
+const FLOW=["script","story","editor","illus","voice","video","render","qc","arch"];
+
+const SCENARIOS=[
+ {id:1,name:"Урок WTO (полный цикл)",steps:[
+   ["T+00","Задача получена","ORCHESTRATOR","orch"],
+   ["T+01","Сценарий","SCRIPTWRITER","script"],
+   ["T+02","Раскадровка","STORYBOARD","story"],
+   ["T+03","Монтаж + ударения","EDITOR","editor"],
+   ["T+04","Фоны сцен","ILLUSTRATOR","illus"],
+   ["T+05","Озвучка","ELEVENLABS","voice"],
+   ["T+06","Видео + lipsync","HIGGSFIELD","video"],
+   ["T+07","Сборка MP4","FFMPEG","render"],
+   ["T+08","Контроль качества","QC","qc"],
+   ["T+09","Карточка кейса","ARCHIVIST","arch"]]},
+ {id:2,name:"Готовый сценарий (draft)",steps:[
+   ["T+00","Сценарий принят","ORCHESTRATOR","orch"],
+   ["T+01","Раскадровка","STORYBOARD","story"],
+   ["T+02","Монтаж","EDITOR","editor"],
+   ["T+03","Фоны","ILLUSTRATOR","illus"],
+   ["T+04","Озвучка","ELEVENLABS","voice"],
+   ["T+05","Видео","HIGGSFIELD","video"],
+   ["T+06","Сборка","FFMPEG","render"],
+   ["T+07","QC","QC","qc"]]},
+ {id:3,name:"Только озвучка+видео",steps:[
+   ["T+00","Сцены готовы","ORCHESTRATOR","orch"],
+   ["T+01","Озвучка","ELEVENLABS","voice"],
+   ["T+02","Видео","HIGGSFIELD","video"],
+   ["T+03","Сборка","FFMPEG","render"]]},
+];
+
+// map stage label (from /api/status) -> node id
+const STAGE2NODE={
+  "Сценарий":"script","Раскадровка":"story","Фоны":"illus",
+  "Озвучка":"voice","Видео":"video","Сборка":"render","QC":"qc"
+};
+
+// ── DOM refs ──────────────────────────────────────────────────────
+const stage=document.getElementById('stage'),
+      edges=document.getElementById('edges'),
+      core=document.getElementById('core');
+const elById={};
+
+function v(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
+
+// ── Build nodes ───────────────────────────────────────────────────
+NODES.filter(n=>!n.core).forEach((n,idx)=>{
+  const el=document.createElement('div');
+  el.className='node idle';
+  el.style.left=n.x+'%';
+  el.style.top=n.y+'%';
+  el.style.setProperty('--c',v(n.c));
+  el.style.animationDelay=(idx*70)+'ms';
+  el.innerHTML=`<div class="h"><span class="ab">${n.ab}</span><span class="nm">${n.nm}</span></div>
+    <div class="meta">${n.type}</div>
+    <div class="st"><i></i><span class="lbl">ожидание</span></div>`;
+  el.onclick=()=>select(n.id);
+  stage.appendChild(el);
+  elById[n.id]=el;
+});
+
+function nodeCenter(id){
+  if(id==="orch"){
+    const r=core.getBoundingClientRect(),s=stage.getBoundingClientRect();
+    return {x:r.left-s.left+r.width/2, y:r.top-s.top+r.height/2};
+  }
+  const el=elById[id],s=stage.getBoundingClientRect(),r=el.getBoundingClientRect();
+  return {x:r.left-s.left+r.width/2, y:r.top-s.top+r.height/2};
+}
+
+// ── Edges ─────────────────────────────────────────────────────────
+let flowPaths={};
+function drawEdges(){
+  const W=stage.clientWidth,H=stage.clientHeight;
+  edges.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  let html="";flowPaths={};
+  // hierarchy: core -> each node (dotted)
+  NODES.filter(n=>!n.core).forEach(n=>{
+    const a=nodeCenter("orch"),b=nodeCenter(n.id);
+    html+=`<path d="${curve(a,b)}" stroke="${v('--dim')}" stroke-width="1" fill="none" stroke-dasharray="1 6" opacity=".4"/>`;
+  });
+  // pipeline flow path (sequential)
+  for(let i=0;i<FLOW.length-1;i++){
+    const a=nodeCenter(FLOW[i]),b=nodeCenter(FLOW[i+1]);
+    const id=`f_${FLOW[i]}_${FLOW[i+1]}`;
+    html+=`<path id="${id}" d="${curve(a,b)}" stroke="${v('--line2')}" stroke-width="1.6" fill="none" class="flowedge" data-from="${FLOW[i]}" data-to="${FLOW[i+1]}"/>`;
+  }
+  // feedback: qc -> orch (dashed amber)
+  const a=nodeCenter("qc"),b=nodeCenter("orch");
+  html+=`<path d="${curve(a,b)}" stroke="${v('--amber')}" stroke-width="1.2" fill="none" stroke-dasharray="5 5" opacity=".35"/>`;
+  edges.innerHTML=html;
+}
+
+function curve(a,b){
+  const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+  const dx=b.x-a.x, dy=b.y-a.y, k=0.16;
+  const cx=mx-dy*k, cy=my+dx*k;
+  return `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+}
+
+// ── Inspector ─────────────────────────────────────────────────────
+let selected=null;
+function select(id){
+  const n=NODES.find(x=>x.id===id);if(!n||n.core)return;
+  document.querySelectorAll('.node').forEach(e=>e.classList.remove('sel'));
+  elById[id].classList.add('sel');selected=id;
+  document.getElementById('ins-mode').textContent=n.nm.toLowerCase();
+  document.getElementById('ins-body').innerHTML=`<div class="ins-card">
+    <div class="title"><span class="ab" style="color:${v(n.c)};border:1px solid ${v(n.c)}">${n.ab}</span><span class="nm">${n.nm}</span></div>
+    <div class="role">${n.role}</div>
+    <div class="kv"><div class="k">Тип</div><div class="v">${n.type}</div></div>
+    <div class="kv"><div class="k">Вход</div><div class="v">${n.in}</div></div>
+    <div class="kv"><div class="k">Выход</div><div class="v">${n.out}</div></div>
+    <div class="kv"><div class="k">Модель / сервис</div><div class="v mono">${n.model}</div></div>
+    <div class="kv"><div class="k">Пример</div><div class="v" style="color:var(--mut);font-style:italic">${n.ex}</div></div>
+  </div>`;
+}
+
+// ── Scenarios + Run ───────────────────────────────────────────────
+let curScen=SCENARIOS[0],running=false,timer=null;
+const scenBtns=document.getElementById('scen-btns');
+SCENARIOS.forEach((s,i)=>{
+  const b=document.createElement('button');
+  b.className='sbtn'+(i===0?' on':'');
+  b.innerHTML=`<span class="n">0${s.id}</span> ${s.name}`;
+  b.onclick=()=>{
+    if(running)return;
+    curScen=s;
+    [...scenBtns.children].forEach(c=>c.classList.remove('on'));
+    b.classList.add('on');
+    buildTimeline();resetMap();
+  };
+  scenBtns.appendChild(b);
+});
+
+const timeline=document.getElementById('timeline');
+function buildTimeline(){
+  timeline.innerHTML='<span class="tl-head">Ход выполнения</span>';
+  curScen.steps.forEach(st=>{
+    const d=document.createElement('div');d.className='tstep';
+    d.innerHTML=`<div class="tt">${st[0]}</div><div class="nm">${st[1]}</div>
+      <div class="dotline"><span class="d"></span><span class="ll"></span></div>
+      <div class="ag">${st[2]}</div>`;
+    timeline.appendChild(d);
+  });
+}
+
+function resetMap(){
+  document.querySelectorAll('.node').forEach(e=>{
+    e.classList.remove('done','active');e.classList.add('idle');
+    e.querySelector('.lbl').textContent='ожидание';
+  });
+  [...timeline.querySelectorAll('.tstep')].forEach(t=>t.classList.remove('done','active'));
+  document.querySelectorAll('.flowedge').forEach(p=>{
+    p.setAttribute('stroke',v('--line2'));p.setAttribute('stroke-width','1.6');
+  });
+  core.classList.remove('busy');setCore('Ожидание задачи',v('--cyan'));
+}
+
+function setCore(t,col){
+  document.getElementById('corestate').textContent=t;
+  document.getElementById('coredot').style.background=col;
+}
+
+function setNode(id,state,lbl){
+  if(id==="orch")return;const el=elById[id];if(!el)return;
+  el.classList.remove('idle','active','done');el.classList.add(state);
+  el.querySelector('.lbl').textContent=lbl||state;
+}
+
+function litEdgeTo(id,col){
+  document.querySelectorAll('.flowedge').forEach(p=>{
+    if(p.dataset.to===id){
+      p.setAttribute('stroke',col);p.setAttribute('stroke-width','2.4');
+      animateDot(p,col);
+    }
+  });
+}
+
+function animateDot(path,col){
+  const ns="http://www.w3.org/2000/svg";
+  const c=document.createElementNS(ns,"circle");
+  c.setAttribute("r","3.5");c.setAttribute("class","flowdot");
+  edges.appendChild(c);
+  const len=path.getTotalLength();let t0=null;
+  function step(ts){
+    if(!t0)t0=ts;
+    const k=Math.min(1,(ts-t0)/700);
+    const pt=path.getPointAtLength(len*k);
+    c.setAttribute("cx",pt.x);c.setAttribute("cy",pt.y);
+    if(k<1)requestAnimationFrame(step);else c.remove();
+  }
+  requestAnimationFrame(step);
+}
+
+function runScenario(){
+  if(running){return;}
+  running=true;
+  document.getElementById('badge-mode').innerHTML='режим: <b>демо-прогон</b>';
+  document.getElementById('sysmode').textContent='ИДЁТ ПРОИЗВОДСТВО';
+  resetMap();core.classList.add('busy');
+  const steps=curScen.steps;let i=0;
+  const tsteps=timeline.querySelectorAll('.tstep');
+  function tick(){
+    if(i>0){
+      const prev=steps[i-1];
+      tsteps[i-1].classList.remove('active');tsteps[i-1].classList.add('done');
+      if(prev[3]!=="orch")setNode(prev[3],'done','готово');
+    }
+    if(i>=steps.length){finish();return;}
+    const st=steps[i];
+    tsteps[i].classList.add('active');
+    setCore(st[1],v('--amber'));
+    if(st[3]!=="orch"){setNode(st[3],'active','работает');litEdgeTo(st[3],v('--cyan'));select(st[3]);}
+    i++;timer=setTimeout(tick,1150);
+  }
+  tick();
+  function finish(){
+    running=false;core.classList.remove('busy');
+    setCore('Готово · урок собран',v('--green'));
+    document.getElementById('sysmode').textContent='СИСТЕМА В НОРМЕ';
+    document.getElementById('badge-mode').innerHTML='режим: <b>демо</b>';
+    document.querySelectorAll('.flowedge').forEach(p=>p.setAttribute('stroke',v('--green')));
+  }
+}
+
+document.getElementById('btn-start').onclick=runScenario;
+document.getElementById('btn-reset').onclick=()=>{
+  if(timer)clearTimeout(timer);
+  running=false;
+  document.getElementById('sysmode').textContent='СИСТЕМА В НОРМЕ';
+  resetMap();
+};
+
+// ── Clock ─────────────────────────────────────────────────────────
+function tickClock(){
+  const d=new Date();
+  document.getElementById('clock').textContent=d.toLocaleTimeString('ru-RU')+' MSK';
+}
+setInterval(tickClock,1000);tickClock();
+
+// ── Live data (graceful) ──────────────────────────────────────────
+let liveOn=false;
+function applyLive(d){
+  if(!d||d.error){return;}
+  liveOn=true;
+  const s=d.summary||{};
+  document.getElementById('s-active').textContent=s.in_progress||0;
+  document.getElementById('s-queue').textContent=s.queued||0;
+  const tot=(d.tasks||[]).length;
+  const ok=(s.approved||0)+(s.published||0)+(s.review||0);
+  document.getElementById('s-succ').textContent=tot?Math.round(ok/tot*100)+'%':'—';
+  // если есть активная задача и НЕ идёт демо — подсветим её этап на карте
+  if(!running){
+    const t=(d.tasks||[]).find(x=>x.status==='in_progress');
+    if(t){
+      core.classList.add('busy');
+      document.getElementById('badge-mode').innerHTML='режим: <b style="color:var(--green)">LIVE прод</b>';
+      document.getElementById('sysmode').textContent='ИДЁТ ПРОИЗВОДСТВО';
+      const active=(t.stages||[]).find(st=>st.active);
+      const doneIds=new Set();
+      (t.stages||[]).forEach(st=>{const nid=STAGE2NODE[st.name];if(nid&&st.done)doneIds.add(nid);});
+      Object.values(STAGE2NODE).forEach(nid=>{
+        if(doneIds.has(nid))setNode(nid,'done','готово');
+        else setNode(nid,'idle','ожидание');
+      });
+      if(active&&STAGE2NODE[active.name]){
+        setNode(STAGE2NODE[active.name],'active','работает');
+        setCore(active.name,v('--amber'));
+      }
+    }else if(liveOn){
+      core.classList.remove('busy');
+      document.getElementById('badge-mode').innerHTML='режим: <b style="color:var(--green)">LIVE прод</b>';
+    }
+  }
+}
+
+function poll(){
+  fetch('/api/status').then(r=>r.json()).then(applyLive).catch(()=>{/* offline → демо-режим */});
+}
+
+// ── Init ──────────────────────────────────────────────────────────
+function layout(){drawEdges();}
+buildTimeline();resetMap();drawEdges();
+window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(drawEdges,120);});
+poll();setInterval(poll,2500);
+</script>
+</body>
+</html>

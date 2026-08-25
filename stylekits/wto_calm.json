@@ -1,0 +1,49 @@
+{
+  "name": "wto_calm",
+  "label": "WTO — сдержанный (обучение, длинная форма)",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "speed": 1.08,
+  "font_primary": "PT Sans",
+  "font_secondary": "PT Sans Narrow",
+  "color_accent": "#C9A227",
+  "color_bg": "#0B0B0C",
+  "intro": {
+    "clip_path": "",
+    "sound_path": ""
+  },
+  "subtitles": {
+    "enabled": true,
+    "font": "PT Sans",
+    "size_px": 54,
+    "bold": false,
+    "uppercase": false,
+    "primary_color": "&H00FFFFFF",
+    "highlight_color": "&H0027A2C9",
+    "outline_color": "&H00000000",
+    "outline_px": 2,
+    "shadow_px": 1,
+    "alignment": 2,
+    "margin_v_px": 110,
+    "max_chars": 42,
+    "negation_strike": false,
+    "negation_words": []
+  },
+  "transition": {
+    "kind": "cut",
+    "duration_sec": 0.7
+  },
+  "rhythm": {
+    "active_sec": 4.0,
+    "moderate_active_sec": 5.5,
+    "moderate_sec": 7.0,
+    "punch_zoom": 1.0
+  },
+  "broll": {
+    "enabled": true,
+    "max_count": 2,
+    "clip_sec": 3.0,
+    "query_hints": ["tobacco production", "quality control laboratory"]
+  }
+}

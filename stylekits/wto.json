@@ -1,0 +1,49 @@
+{
+  "name": "wto",
+  "label": "WTO — премиум-разбор",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "speed": 1.15,
+  "font_primary": "PT Sans",
+  "font_secondary": "PT Sans Narrow",
+  "color_accent": "#E8B84B",
+  "color_bg": "#0B0B0C",
+  "intro": {
+    "clip_path": "",
+    "sound_path": ""
+  },
+  "subtitles": {
+    "enabled": true,
+    "font": "PT Sans",
+    "size_px": 64,
+    "bold": true,
+    "uppercase": false,
+    "primary_color": "&H00FFFFFF",
+    "highlight_color": "&H004BB8E8",
+    "outline_color": "&H00000000",
+    "outline_px": 3,
+    "shadow_px": 2,
+    "alignment": 2,
+    "margin_v_px": 140,
+    "max_chars": 32,
+    "negation_strike": true,
+    "negation_words": ["не", "нет", "никогда", "нельзя", "без"]
+  },
+  "transition": {
+    "kind": "cut",
+    "duration_sec": 0.7
+  },
+  "rhythm": {
+    "active_sec": 2.5,
+    "moderate_active_sec": 3.5,
+    "moderate_sec": 5.0,
+    "punch_zoom": 1.12
+  },
+  "broll": {
+    "enabled": true,
+    "max_count": 6,
+    "clip_sec": 2.5,
+    "query_hints": ["premium hookah lounge", "tobacco production", "business meeting"]
+  }
+}

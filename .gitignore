@@ -1,0 +1,55 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+.venv/
+venv/
+env/
+.python-version
+
+.env
+.env.local
+.env.*.local
+
+*.log
+logs/
+
+dist/
+build/
+*.egg-info/
+
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+node_modules/
+remotion/out/
+
+.omc/
+.obsidian-context/
+.claude/
+playwright-report/
+
+# профиль браузера для Playwright MCP — хранит куки и сессии
+.browser-profile/
+.playwright-mcp/
+
+# Медиа-артефакты и прогоны — гигабайты видео, не код. Без этого git add на
+# сервере пытался закоммитить ~2 ГБ роликов (25.08). Якорь на корень: в assets/
+# лежат нужные рантайму картинки, они версионируются.
+test_output/
+Референсы/
+/*.mp4
+/*.webm
+/*.mp3
+/*.mov
+/*.pdf
+/*.png
+/*.jpg
+/*.jpeg
+/telegram-cloud-*
+/kontent_zavod.egg-info/

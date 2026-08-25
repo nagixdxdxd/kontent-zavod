@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент-завод WTO — как работает пайплайн</title>
+<style>
+  :root{
+    --bg:#0d0f12; --panel:#15181d; --panel2:#1c2027; --line:#2a2f38;
+    --txt:#e9edf2; --mut:#8b95a3; --amber:#f5a623; --blue:#4a9eff;
+    --green:#3ec97a; --red:#e0556b; --violet:#9b7bff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#1a1f27 0%,var(--bg) 60%);
+    color:var(--txt);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    padding:40px 24px 80px}
+  .wrap{max-width:1160px;margin:0 auto}
+  header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+  h1{font-size:30px;margin:0;letter-spacing:-.5px}
+  .brand{color:var(--amber);font-weight:700}
+  .sub{color:var(--mut);font-size:14px;margin:4px 0 28px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:30px;font-size:13px;color:var(--mut)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .flow{display:flex;flex-direction:column;gap:14px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:18px 20px;display:grid;grid-template-columns:54px 1fr auto;gap:18px;align-items:center;
+    transition:.18s;position:relative}
+  .step:hover{border-color:var(--bdr,#3a414d);transform:translateX(3px)}
+  .num{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;
+    font-weight:700;font-size:17px;background:var(--panel2);border:1px solid var(--line)}
+  .step .body h3{margin:0 0 3px;font-size:17px}
+  .step .body .role{color:var(--mut);font-size:13.5px}
+  .step .body .io{color:var(--mut);font-size:12.5px;margin-top:6px}
+  .step .body .io b{color:var(--txt);font-weight:600}
+  .stack{display:flex;flex-direction:column;gap:6px;align-items:flex-end;min-width:210px}
+  .chip{font-size:12px;padding:5px 10px;border-radius:8px;background:var(--panel2);
+    border:1px solid var(--line);white-space:nowrap;font-variant-ligatures:none}
+  .chip b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+  .chip.provider{color:var(--mut)}
+  .arrow{height:14px;display:grid;place-items:center;color:var(--line)}
+  .arrow svg{width:18px;height:18px}
+  .tag{position:absolute;top:-9px;left:16px;font-size:10.5px;letter-spacing:.4px;
+    text-transform:uppercase;padding:2px 8px;border-radius:6px;font-weight:700}
+  .tag.llm{background:rgba(155,123,255,.15);color:var(--violet);border:1px solid rgba(155,123,255,.35)}
+  .tag.media{background:rgba(74,158,255,.13);color:var(--blue);border:1px solid rgba(74,158,255,.32)}
+  .tag.infra{background:rgba(139,149,163,.12);color:var(--mut);border:1px solid var(--line)}
+  .lcol{border-left:3px solid var(--violet)}
+  .mcol{border-left:3px solid var(--blue)}
+  .icol{border-left:3px solid var(--mut)}
+  .note{font-size:12px;color:var(--mut);margin-top:5px}
+  .note.warn{color:var(--amber)}
+  .footer{margin-top:36px;padding:20px;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;font-size:13px;color:var(--mut)}
+  .footer b{color:var(--txt)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  @media(max-width:720px){.step{grid-template-columns:44px 1fr}.stack{grid-column:1/-1;align-items:flex-start;margin-top:6px}.grid2{grid-template-columns:1fr}}
+  .mode{display:inline-block;font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(62,201,122,.15);
+    color:var(--green);border:1px solid rgba(62,201,122,.35);margin-left:8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Контент-завод <span class="brand">WTO</span></h1>
+    <span class="mode">активный режим: TWO-SHOT</span>
+  </header>
+  <div class="sub">Полный конвейер: от ТЗ менеджера в Telegram до готового учебного ролика. Каждый этап — какой агент / провайдер / модель его исполняет.</div>
+
+  <div class="legend">
+    <span><i class="dot" style="background:var(--violet)"></i> LLM-агент (OpenRouter)</span>
+    <span><i class="dot" style="background:var(--blue)"></i> Медиа-генерация</span>
+    <span><i class="dot" style="background:var(--mut)"></i> Инфраструктура</span>
+  </div>
+
+  <div class="flow">
+
+    <!-- 0 -->
+    <div class="step icol">
+      <span class="tag infra">Инфраструктура</span>
+      <div class="num">0</div>
+      <div class="body">
+        <h3>Приём задачи</h3>
+        <div class="role">Telegram-бот @alexcontentzavod_bot принимает ТЗ (текст / голос). Очередь задач.</div>
+        <div class="io"><b>aiogram</b> → <b>Redis / SAQ</b> очередь → worker</div>
+      </div>
+      <div class="stack">
+        <div class="chip provider">Telegram · aiogram</div>
+        <div class="chip provider">Redis 7 · Postgres · MinIO</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- transcribe -->
+    <div class="step icol">
+      <span class="tag infra">Инфраструктура</span>
+      <div class="num">·</div>
+      <div class="body">
+        <h3>Транскрипция</h3>
+        <div class="role">Если на входе голосовое — расшифровка в текст ТЗ.</div>
+        <div class="io"><b>Вход:</b> аудио → <b>Выход:</b> текст</div>
+        <div class="note warn">⚠ сейчас заглушка (stub) — реальный Whisper-вызов ещё не подключён</div>
+      </div>
+      <div class="stack">
+        <div class="chip provider">Whisper (планируется)</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 1 scriptwriter -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент</span>
+      <div class="num">1</div>
+      <div class="body">
+        <h3>Scriptwriter — кино-сценарист</h3>
+        <div class="role">Пишет учебный диалог-кейс (Амбассадор / Партнёр / Тренер) по законам кино. Реплики ≤30 слов.</div>
+        <div class="io"><b>Вход:</b> ТЗ / транскрипт &nbsp;→&nbsp; <b>Выход:</b> сценарий-диалог</div>
+      </div>
+      <div class="stack">
+        <div class="chip">OpenRouter · <b>claude-sonnet-4.5</b></div>
+        <div class="chip provider">+ база знаний WTO (11 уроков)</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 2 storyboard -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент</span>
+      <div class="num">2</div>
+      <div class="body">
+        <h3>Storyboard — режиссёр раскадровки</h3>
+        <div class="role">Бьёт сценарий на сцены (1 спикер = 1 сцена), считает длительность по pacing-таблице.</div>
+        <div class="io"><b>Вход:</b> сценарий &nbsp;→&nbsp; <b>Выход:</b> JSON-массив сцен</div>
+      </div>
+      <div class="stack">
+        <div class="chip">OpenRouter · <b>claude-sonnet-4.5</b></div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 3 editor -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент</span>
+      <div class="num">3</div>
+      <div class="body">
+        <h3>Editor — монтажёр</h3>
+        <div class="role">План монтажа: переходы, титры, главы, intro/CTA. Расставляет Unicode-ударения (U+0301) для озвучки.</div>
+        <div class="io"><b>Вход:</b> сцены + сценарий &nbsp;→&nbsp; <b>Выход:</b> edit plan</div>
+      </div>
+      <div class="stack">
+        <div class="chip">OpenRouter · <b>claude-sonnet-4.5</b></div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 4 illustrator -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент → Медиа</span>
+      <div class="num">4</div>
+      <div class="body">
+        <h3>Illustrator — concept artist</h3>
+        <div class="role">Превращает сцену в английский prompt для image-AI (фон без людей, 16:9). Затем рендер фона.</div>
+        <div class="io"><b>Вход:</b> сцены &nbsp;→&nbsp; <b>Выход:</b> промпт → картинка-фон</div>
+      </div>
+      <div class="stack">
+        <div class="chip">prompt: <b>claude-sonnet-4.5</b></div>
+        <div class="chip">рендер: Higgsfield <b>Soul</b> (1080p)</div>
+        <div class="chip provider">альт: seedream v4 / fal flux-pro 1.1</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 5 voice -->
+    <div class="step mcol">
+      <span class="tag media">Медиа-генерация</span>
+      <div class="num">5</div>
+      <div class="body">
+        <h3>Озвучка</h3>
+        <div class="role">Генерация речи по репликам, отдельный голос на роль. Голос сам ставит ударения по разметке Editor'а.</div>
+        <div class="io"><b>Вход:</b> текст реплик &nbsp;→&nbsp; <b>Выход:</b> аудио-дорожки</div>
+        <div class="note">через прокси (ElevenLabs геоблокирует ASN Timeweb)</div>
+      </div>
+      <div class="stack">
+        <div class="chip">ElevenLabs · <b>multilingual</b></div>
+        <div class="chip provider">voice per speaker · до 4 параллельно</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 6 video -->
+    <div class="step mcol">
+      <span class="tag media">Медиа-генерация</span>
+      <div class="num">6</div>
+      <div class="body">
+        <h3>Видео-генерация <span class="mode">TWO-SHOT</span></h3>
+        <div class="role">Один кадр с двумя персонажами в лаундже (Soul) → talking-head с lipsync под каждую реплику → склейка.</div>
+        <div class="io"><b>Вход:</b> фон + аудио &nbsp;→&nbsp; <b>Выход:</b> видео-клипы сцен</div>
+        <div class="note">crop лица → speak → composite обратно в общий кадр</div>
+      </div>
+      <div class="stack">
+        <div class="chip">кадр: Higgsfield <b>Soul</b></div>
+        <div class="chip">липсинк: Higgsfield <b>Speak</b> (high)</div>
+        <div class="chip provider">легаси-режим: Kling 2.1 + sync-lipsync + Remotion</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 7 render -->
+    <div class="step icol">
+      <span class="tag infra">Инфраструктура</span>
+      <div class="num">7</div>
+      <div class="body">
+        <h3>Сборка финала</h3>
+        <div class="role">Сшивка сцен встык (fade 0.4с / xfade), нормализация, экспорт 1920×1080.</div>
+        <div class="io"><b>Вход:</b> клипы + аудио &nbsp;→&nbsp; <b>Выход:</b> готовый MP4</div>
+      </div>
+      <div class="stack">
+        <div class="chip provider">ffmpeg · MinIO (S3)</div>
+        <div class="chip provider">Remotion 1080p@30 (avatar-режим)</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 8 qc -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент (vision)</span>
+      <div class="num">8</div>
+      <div class="body">
+        <h3>QC — видео-ревьюер</h3>
+        <div class="role">Смотрит 5 кадров финала + метаданные, оценивает визуал и полноту. Выдаёт passed / score / issues.</div>
+        <div class="io"><b>Вход:</b> рендер &nbsp;→&nbsp; <b>Выход:</b> QC-отчёт → статус «review»</div>
+      </div>
+      <div class="stack">
+        <div class="chip">OpenRouter · <b>claude-sonnet-4.5</b></div>
+        <div class="chip provider">мультимодальный (vision)</div>
+      </div>
+    </div>
+
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+
+    <!-- 9 archivist -->
+    <div class="step lcol">
+      <span class="tag llm">LLM-агент</span>
+      <div class="num">9</div>
+      <div class="body">
+        <h3>Archivist — архивариус базы знаний</h3>
+        <div class="role">После приёмки урока превращает кейс в карточку для будущих сценаристов. База обучается на себе.</div>
+        <div class="io"><b>Вход:</b> brief + script &nbsp;→&nbsp; <b>Выход:</b> карточка кейса (JSON)</div>
+      </div>
+      <div class="stack">
+        <div class="chip">OpenRouter · <b>claude-sonnet-4.5</b></div>
+        <div class="chip provider">→ notes/sales-knowledge-base/cases/</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="footer">
+    <b>Сводка по моделям</b>
+    <div class="grid2">
+      <div>🧠 <b>Все 6 агентов</b> (Scriptwriter, Storyboard, Editor, Illustrator-prompt, QC, Archivist) → OpenRouter, модель <b>anthropic/claude-sonnet-4.5</b>. QC работает в vision-режиме (анализ кадров).</div>
+      <div>🖼 <b>Картинки</b> → Higgsfield <b>Soul</b> (активно), альтернативы — seedream v4 / fal flux-pro 1.1.</div>
+      <div>🔊 <b>Голос</b> → <b>ElevenLabs multilingual</b>, свой voice на каждую роль, через прокси.</div>
+      <div>🎬 <b>Видео</b> → активный режим <b>two-shot</b>: Higgsfield Soul + Higgsfield Speak. Легаси avatar-режим: Kling 2.1 + sync-lipsync + Remotion.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

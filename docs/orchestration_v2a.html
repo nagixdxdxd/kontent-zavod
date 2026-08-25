@@ -1,0 +1,1227 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Контент-завод WTO — Карта оркестрации</title>
+<style>
+/* ===== TOKENS ===== */
+:root {
+  /* base — original names preserved for JS v() calls */
+  --bg:    #030709;
+  --bg2:   #060d14;
+  --panel: rgba(7, 13, 21, 0.80);
+  --panel2:#070e16;
+  --line:  rgba(255,255,255,0.055);
+  --line2: rgba(255,255,255,0.09);   /* idle flowedge stroke — JS uses this */
+  --txt:   #d8e8f2;
+  --mut:   #5d7385;
+  --dim:   #253341;                  /* hierarchy line stroke — JS uses this */
+
+  /* accents */
+  --cyan:   #00cfe8;
+  --amber:  #f5a623;
+  --green:  #28c96e;
+  --blue:   #4a9eff;
+  --violet: #9b7bff;
+  --red:    #e05567;
+}
+
+/* ===== RESET ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+
+body {
+  background-color: var(--bg);
+  background-image:
+    /* vignette */
+    radial-gradient(ellipse 110% 110% at 50% 50%, transparent 40%, rgba(0,0,0,0.65) 100%),
+    /* center ambient */
+    radial-gradient(ellipse 1400px 700px at 50% 42%, rgba(0,18,32,0.85) 0%, transparent 70%),
+    /* corner tints */
+    radial-gradient(ellipse 500px 400px at 10% 90%, rgba(0,30,50,0.30) 0%, transparent 60%),
+    radial-gradient(ellipse 400px 350px at 90% 10%, rgba(30,0,80,0.18) 0%, transparent 60%),
+    /* dot grid */
+    radial-gradient(circle, rgba(255,255,255,0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+  color: var(--txt);
+  font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ===== LAYOUT ===== */
+.app {
+  display: grid;
+  grid-template-rows: 56px 1fr 138px;
+  grid-template-columns: 1fr 340px;
+  height: 100vh;
+  position: relative;
+  z-index: 1;
+}
+
+/* ===== TOP BAR ===== */
+.top {
+  grid-column: 1/3;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 22px;
+  background: rgba(3, 7, 12, 0.82);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.03), 0 4px 32px rgba(0,0,0,0.4);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.logo { display: flex; align-items: center; gap: 12px; }
+
+.logo .mark {
+  width: 32px; height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(0,207,232,0.35);
+  display: grid; place-items: center;
+  color: var(--cyan);
+  background: rgba(0,207,232,0.06);
+  box-shadow:
+    0 0 0 1px rgba(0,207,232,0.08),
+    0 0 18px rgba(0,207,232,0.12) inset,
+    0 0 26px rgba(0,207,232,0.08);
+}
+
+.logo .mark svg { width: 14px; height: 14px; }
+
+.logo .t1 { font-weight: 700; letter-spacing: -0.3px; font-size: 15px; }
+.logo .t2 { font-size: 9.5px; letter-spacing: 2.2px; color: var(--mut); text-transform: uppercase; margin-top: 1px; }
+.brand { color: var(--amber); }
+
+.stats { display: flex; gap: 6px; margin-left: auto; }
+
+.stat {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 13px;
+  background: rgba(255,255,255,0.016);
+  min-width: 80px;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.035) inset, 0 -1px 0 rgba(0,0,0,0.25) inset;
+  transition: border-color 0.3s;
+}
+
+.stat .k {
+  font-size: 8.5px;
+  letter-spacing: 1.7px;
+  color: var(--mut);
+  text-transform: uppercase;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.stat .v {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+}
+
+.stat .v.good { color: var(--green); }
+
+.clock { margin-left: 18px; text-align: right; }
+
+.clock .time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  font-size: 13.5px;
+}
+
+.clock .sys {
+  font-size: 9px;
+  letter-spacing: 1.3px;
+  color: var(--green);
+  display: flex; align-items: center; gap: 6px; justify-content: flex-end;
+  margin-top: 3px;
+  text-transform: uppercase;
+}
+
+.clock .sys i {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+  animation: pulse-dot 2.2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%   { box-shadow: 0 0 0 0   rgba(40,201,110,0.7); }
+  55%  { box-shadow: 0 0 0 7px rgba(40,201,110,0);   }
+  100% { box-shadow: 0 0 0 0   rgba(40,201,110,0);   }
+}
+
+/* ===== MAP STAGE ===== */
+.stage { position: relative; overflow: hidden; }
+
+.edges {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+/* ===== CORE (ORCHESTRATOR) ===== */
+.core {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 160px; height: 160px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  text-align: center;
+}
+
+/* ambient corona */
+.core::before {
+  content: '';
+  position: absolute;
+  inset: -40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0,207,232,0.045) 0%, transparent 65%);
+  animation: corona-breathe 4s ease-in-out infinite;
+  transition: background 0.5s;
+  pointer-events: none;
+}
+
+.core.busy::before {
+  background: radial-gradient(circle, rgba(245,166,35,0.06) 0%, transparent 65%);
+}
+
+@keyframes corona-breathe {
+  0%, 100% { transform: scale(0.92); opacity: 0.7; }
+  50%       { transform: scale(1.08); opacity: 1;   }
+}
+
+/* rings */
+.core .ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(0,207,232,0.12);
+  transition: border-color 0.5s;
+}
+
+.core.busy .ring { border-color: rgba(245,166,35,0.14); }
+
+.core .ring.r1 { inset: 4px;   animation: spin 28s linear infinite; }
+.core .ring.r2 { inset: 20px;  animation: spin 20s linear infinite reverse; border-style: dashed; border-color: rgba(0,207,232,0.07); }
+.core .ring.r3 { inset: -18px; animation: spin 50s linear infinite; border-color: rgba(0,207,232,0.05); }
+.core .ring.r4 { inset: 38px;  animation: spin 14s linear infinite reverse; border-color: rgba(0,207,232,0.06); }
+
+.core.busy .ring.r2 { border-color: rgba(245,166,35,0.07); }
+.core.busy .ring.r3 { border-color: rgba(245,166,35,0.04); }
+.core.busy .ring.r4 { border-color: rgba(245,166,35,0.05); }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* SVG hex center */
+.core-hex {
+  position: relative;
+  z-index: 1;
+  transition: filter 0.5s ease;
+  filter: drop-shadow(0 0 10px rgba(0,207,232,0.55)) drop-shadow(0 0 3px rgba(0,207,232,0.3));
+  animation: hex-breathe 3.8s ease-in-out infinite;
+}
+
+.core.busy .core-hex {
+  filter: drop-shadow(0 0 14px rgba(245,166,35,0.65)) drop-shadow(0 0 4px rgba(245,166,35,0.35));
+}
+
+@keyframes hex-breathe {
+  0%, 100% { opacity: 0.78; transform: scale(0.97); }
+  50%       { opacity: 1;    transform: scale(1.03); }
+}
+
+.core-hex .h-bg   { fill: rgba(0,207,232,0.08); stroke: rgba(0,207,232,0.9); stroke-width: 1.2; transition: fill 0.5s, stroke 0.5s; }
+.core-hex .h-icon { stroke: rgba(0,207,232,0.85); fill: none; stroke-width: 1.4; transition: stroke 0.5s; }
+.core-hex .h-dot  { fill: rgba(0,207,232,0.9); transition: fill 0.5s; }
+
+.core.busy .core-hex .h-bg   { fill: rgba(245,166,35,0.1); stroke: rgba(245,166,35,0.9); }
+.core.busy .core-hex .h-icon { stroke: rgba(245,166,35,0.8); }
+.core.busy .core-hex .h-dot  { fill: rgba(245,166,35,0.9); }
+
+.core-label {
+  position: absolute;
+  left: 50%; top: calc(50% + 94px);
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.core-label .l1 {
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  font-size: 14px;
+}
+
+.core-label .l2 {
+  font-size: 10px;
+  color: var(--mut);
+  display: flex; align-items: center; gap: 6px; justify-content: center;
+  margin-top: 3px;
+  letter-spacing: 0.3px;
+}
+
+.core-label .l2 i {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  flex: none;
+  transition: background 0.3s;
+}
+
+/* ===== NODES ===== */
+.node {
+  position: absolute;
+  transform: translate(-50%,-50%);
+  width: 188px;
+  cursor: pointer;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--panel);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 11px 13px 10px;
+  box-shadow:
+    0 2px 24px rgba(0,0,0,0.55),
+    0 1px 0 rgba(255,255,255,0.048) inset,
+    0 -1px 0 rgba(0,0,0,0.3) inset;
+  transition:
+    transform        0.22s cubic-bezier(0.34,1.56,0.64,1),
+    border-color     0.28s ease,
+    box-shadow       0.28s ease;
+  animation: node-enter 0.55s cubic-bezier(0.22,1,0.36,1) both;
+}
+
+@keyframes node-enter {
+  from { opacity:0; transform:translate(-50%, calc(-50% + 10px)) scale(0.95); }
+  to   { opacity:1; transform:translate(-50%,-50%) scale(1); }
+}
+
+/* specular top highlight */
+.node::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 14px; right: 14px; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.065), transparent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+/* accent bar */
+.node::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 10px; bottom: 10px; width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--c, var(--mut));
+  box-shadow: 0 0 8px var(--c, transparent);
+  transition: box-shadow 0.3s, background 0.3s;
+}
+
+.node:hover {
+  transform: translate(-50%,-50%) translateY(-2px) scale(1.02);
+  border-color: rgba(255,255,255,0.13);
+  box-shadow:
+    0 6px 36px rgba(0,0,0,0.6),
+    0 1px 0 rgba(255,255,255,0.06) inset,
+    0 -1px 0 rgba(0,0,0,0.3) inset;
+}
+
+.node .h { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+
+.node .ab {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  color: var(--c);
+  border: 1px solid var(--c);
+  border-radius: 5px;
+  padding: 1.5px 5px;
+  opacity: 0.82;
+  flex: none;
+}
+
+.node .nm {
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: -0.2px;
+}
+
+.node .meta {
+  font-size: 10px;
+  color: var(--mut);
+  letter-spacing: 0.15px;
+}
+
+.node .st {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.8px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 500;
+  transition: color 0.28s;
+}
+
+.node .st i {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex: none;
+  transition: background 0.28s, box-shadow 0.28s;
+}
+
+/* state: idle */
+.node.idle .st i { background: var(--dim); }
+.node.idle .st   { color: var(--dim); }
+
+/* state: done */
+.node.done {
+  border-color: rgba(40,201,110,0.28);
+  box-shadow:
+    0 2px 24px rgba(0,0,0,0.55),
+    0 0 0 1px rgba(40,201,110,0.08) inset,
+    0 1px 0 rgba(255,255,255,0.04) inset;
+}
+.node.done .st i { background: var(--green); box-shadow: 0 0 8px rgba(40,201,110,0.9); }
+.node.done .st   { color: var(--green); }
+.node.done::before { box-shadow: 0 0 14px rgba(40,201,110,0.7); }
+
+/* state: active */
+.node.active {
+  border-color: rgba(245,166,35,0.42);
+  box-shadow:
+    0 2px 24px rgba(0,0,0,0.55),
+    0 0 0 1px rgba(245,166,35,0.12) inset,
+    0 0 28px rgba(245,166,35,0.12),
+    0 1px 0 rgba(255,255,255,0.04) inset;
+}
+.node.active .st i { background: var(--amber); box-shadow: 0 0 10px rgba(245,166,35,1); animation: blink 1s ease-in-out infinite; }
+.node.active .st   { color: var(--amber); }
+.node.active::before { background: var(--amber); box-shadow: 0 0 16px rgba(245,166,35,0.8); }
+
+@keyframes blink { 50% { opacity: 0.25; } }
+
+/* selection ring */
+.node.sel {
+  outline: 1px solid rgba(0,207,232,0.55);
+  outline-offset: 3px;
+  box-shadow:
+    0 2px 24px rgba(0,0,0,0.55),
+    0 0 0 4px rgba(0,207,232,0.07),
+    0 1px 0 rgba(255,255,255,0.04) inset;
+}
+
+/* flow dots */
+.flowdot { fill: var(--amber); }
+
+/* ===== LEGEND ===== */
+.legend {
+  position: absolute;
+  left: 20px; bottom: 18px;
+  background: rgba(3,8,14,0.74);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 4px 28px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03) inset;
+}
+
+.legend .lt {
+  font-size: 8.5px;
+  letter-spacing: 1.9px;
+  color: var(--mut);
+  text-transform: uppercase;
+  margin-bottom: 9px;
+  font-weight: 600;
+}
+
+.legend .row {
+  display: flex; align-items: center; gap: 9px;
+  font-size: 10.5px;
+  color: var(--mut);
+  margin: 5px 0;
+}
+
+.legend .ln { width: 24px; height: 0; border-top: 1.5px solid; }
+.legend .ln.flow { border-color: var(--cyan); }
+.legend .ln.done { border-color: var(--green); }
+.legend .ln.fb   { border-top: 1.5px dashed var(--amber); }
+.legend .ln.hi   { border-top: 1.5px dotted var(--dim); }
+
+/* ===== INSPECTOR ===== */
+.inspector {
+  border-left: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(5,11,18,0.88) 0%, rgba(3,7,12,0.72) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  padding: 22px 20px;
+  overflow: auto;
+}
+
+.inspector::-webkit-scrollbar { width: 3px; }
+.inspector::-webkit-scrollbar-track { background: transparent; }
+.inspector::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 3px; }
+
+.inspector h2 {
+  font-size: 9px;
+  letter-spacing: 2.2px;
+  color: var(--mut);
+  text-transform: uppercase;
+  margin: 0 0 18px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.ins-empty { color: var(--mut); font-size: 12.5px; line-height: 1.75; }
+
+.ins-card .title { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+
+.ins-card .title .ab {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  border-radius: 5px;
+  padding: 2.5px 7px;
+  flex: none;
+}
+
+.ins-card .title .nm {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+
+.ins-card .role {
+  color: var(--mut);
+  font-size: 12px;
+  margin-bottom: 18px;
+  line-height: 1.68;
+}
+
+.kv { margin-bottom: 14px; }
+
+.kv .k {
+  font-size: 8.5px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.kv .v { font-size: 12.5px; color: var(--txt); line-height: 1.5; }
+
+.kv .v.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, "Cascadia Code", monospace;
+  font-size: 11px;
+  color: var(--cyan);
+  background: rgba(0,207,232,0.05);
+  border: 1px solid rgba(0,207,232,0.12);
+  border-radius: 6px;
+  padding: 5px 9px;
+  display: block;
+  letter-spacing: 0.2px;
+}
+
+.chip {
+  display: inline-block;
+  font-size: 10.5px;
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  padding: 3px 8px;
+  margin: 2px 4px 2px 0;
+  color: var(--mut);
+}
+
+/* ===== BOTTOM ===== */
+.bottom {
+  grid-column: 1/3;
+  border-top: 1px solid var(--line);
+  background: rgba(2,6,11,0.90);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  display: flex; flex-direction: column;
+  box-shadow: 0 -1px 0 rgba(255,255,255,0.025);
+}
+
+.scen {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.scen .lab {
+  font-size: 8.5px;
+  letter-spacing: 1.9px;
+  color: var(--mut);
+  text-transform: uppercase;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scen .btns { display:flex; gap:6px; flex-wrap:wrap; }
+
+.sbtn {
+  font-size: 11.5px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mut);
+  border-radius: 7px;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  display: flex; gap: 7px; align-items: center;
+  font-family: inherit;
+}
+
+.sbtn .n { color: var(--cyan); font-variant-numeric: tabular-nums; font-weight: 700; }
+.sbtn:hover { border-color: rgba(0,207,232,0.28); color: var(--txt); }
+.sbtn.on {
+  border-color: rgba(0,207,232,0.38);
+  background: rgba(0,207,232,0.065);
+  color: var(--txt);
+}
+
+.run { margin-left: auto; display:flex; gap:8px; }
+
+.run button {
+  font-size: 12px;
+  border-radius: 7px;
+  padding: 7px 17px;
+  cursor: pointer;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--mut);
+  font-family: inherit;
+  font-weight: 500;
+  transition: all 0.18s ease;
+}
+
+.run button:hover { border-color: rgba(255,255,255,0.14); color: var(--txt); }
+
+.run .start {
+  border-color: rgba(0,207,232,0.45);
+  color: var(--cyan);
+  background: rgba(0,207,232,0.055);
+  box-shadow: 0 0 16px rgba(0,207,232,0.08);
+}
+
+.run .start:hover {
+  background: rgba(0,207,232,0.10);
+  box-shadow: 0 0 24px rgba(0,207,232,0.18);
+}
+
+/* ===== TIMELINE ===== */
+.timeline {
+  display: flex; gap: 0;
+  padding: 10px 20px 12px;
+  overflow-x: auto; align-items: flex-start;
+}
+
+.timeline::-webkit-scrollbar { height: 3px; }
+.timeline::-webkit-scrollbar-track { background: transparent; }
+.timeline::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.05); border-radius: 3px; }
+
+.tl-head {
+  font-size: 8.5px;
+  letter-spacing: 1.9px;
+  color: var(--mut);
+  text-transform: uppercase;
+  font-weight: 600;
+  padding-right: 20px;
+  white-space: nowrap;
+  align-self: center;
+}
+
+.tstep { min-width: 148px; position: relative; padding-left: 2px; }
+
+.tstep .tt {
+  font-size: 9.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+
+.tstep .nm {
+  font-size: 11.5px;
+  margin: 3px 0 2px;
+  color: var(--mut);
+  font-weight: 500;
+  transition: color 0.28s;
+}
+
+.tstep .ag {
+  font-size: 8.5px;
+  letter-spacing: 1.2px;
+  color: var(--dim);
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+.tstep .dotline {
+  display: flex; align-items: center;
+  margin: 6px 0;
+}
+
+.tstep .d {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.10);
+  flex: none;
+  transition: all 0.3s ease;
+}
+
+.tstep .ll {
+  height: 1px; flex: 1;
+  background: rgba(255,255,255,0.06);
+  transition: background 0.45s ease;
+}
+
+.tstep.done .d  { background: var(--green); border-color: var(--green); box-shadow: 0 0 8px rgba(40,201,110,0.9), 0 0 18px rgba(40,201,110,0.3); }
+.tstep.done .nm { color: var(--txt); }
+.tstep.done .ll { background: rgba(40,201,110,0.38); }
+
+.tstep.active .d  { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 10px rgba(245,166,35,1), 0 0 22px rgba(245,166,35,0.4); animation: blink 1s ease-in-out infinite; }
+.tstep.active .nm { color: var(--amber); }
+
+.tstep:last-child .ll { opacity: 0; }
+
+.badge-mode {
+  position: absolute;
+  right: 20px; top: 10px;
+  font-size: 9px;
+  letter-spacing: 1.1px;
+  color: var(--mut);
+  text-transform: uppercase;
+}
+
+.badge-mode b { color: var(--cyan); font-weight: 700; }
+
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 1fr 0; }
+  .inspector { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOP BAR -->
+  <div class="top">
+    <div class="logo">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M12 2l8 4.5v9L12 22 4 15.5v-9z"/>
+          <circle cx="12" cy="12" r="2.2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="t1">Контент-завод <span class="brand">WTO</span></div>
+        <div class="t2">Карта оркестрации · v2.0 · live</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Агентов</div><div class="v">6</div></div>
+      <div class="stat"><div class="k">Сервисов</div><div class="v">4</div></div>
+      <div class="stat"><div class="k">Активных</div><div class="v" id="s-active">0</div></div>
+      <div class="stat"><div class="k">Очередь</div><div class="v" id="s-queue">0</div></div>
+      <div class="stat"><div class="k">Успех 24ч</div><div class="v good" id="s-succ">—</div></div>
+    </div>
+
+    <div class="clock">
+      <div class="time" id="clock">--:--:--</div>
+      <div class="sys"><i></i><span id="sysmode">СИСТЕМА В НОРМЕ</span></div>
+    </div>
+  </div>
+
+  <!-- MAP STAGE -->
+  <div class="stage" id="stage">
+    <svg class="edges" id="edges" preserveAspectRatio="none"></svg>
+
+    <!-- Core / Orchestrator -->
+    <div class="core" id="core">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="ring r3"></div>
+      <div class="ring r4"></div>
+      <!-- SVG hex — proper stroke, clean glow via drop-shadow filter -->
+      <svg class="core-hex" viewBox="-3 -3 58 58" width="62" height="62" xmlns="http://www.w3.org/2000/svg">
+        <!-- hex background -->
+        <polygon class="h-bg" points="26,0 52,13 52,39 26,52 0,39 0,13"/>
+        <!-- orchestrator icon: hub + 3 spokes -->
+        <line class="h-icon" x1="26" y1="26" x2="26" y2="16"/>
+        <line class="h-icon" x1="26" y1="26" x2="34.6" y2="31"/>
+        <line class="h-icon" x1="26" y1="26" x2="17.4" y2="31"/>
+        <!-- center dot -->
+        <circle class="h-dot" cx="26" cy="26" r="3.2"/>
+        <!-- spoke caps -->
+        <circle class="h-dot" cx="26" cy="16" r="1.6" opacity="0.7"/>
+        <circle class="h-dot" cx="34.6" cy="31" r="1.6" opacity="0.7"/>
+        <circle class="h-dot" cx="17.4" cy="31" r="1.6" opacity="0.7"/>
+      </svg>
+    </div>
+
+    <div class="core-label">
+      <div class="l1">Оркестратор</div>
+      <div class="l2"><i id="coredot"></i><span id="corestate">Ожидание задачи</span></div>
+    </div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="lt">Легенда</div>
+      <div class="row"><span class="ln hi"></span> иерархия</div>
+      <div class="row"><span class="ln flow"></span> передача задачи</div>
+      <div class="row"><span class="ln done"></span> выполнено</div>
+      <div class="row"><span class="ln fb"></span> ревью / фидбек</div>
+    </div>
+  </div>
+
+  <!-- INSPECTOR -->
+  <div class="inspector">
+    <h2>Инспектор агентов · <span id="ins-mode">ожидание</span></h2>
+    <div id="ins-body">
+      <div class="ins-empty">
+        Кликните на узел карты, чтобы увидеть роль агента, входы/выходы, модель и пример задачи.<br><br>
+        Нажмите <b style="color:var(--cyan)">Старт</b> внизу — карта проиграет полный цикл производства урока в реальном порядке этапов.
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM -->
+  <div class="bottom">
+    <div class="scen">
+      <span class="lab">Сценарий</span>
+      <div class="btns" id="scen-btns"></div>
+      <div class="run">
+        <button class="start" id="btn-start">▶ Старт</button>
+        <button id="btn-reset">Сброс</button>
+      </div>
+    </div>
+    <div style="position:relative">
+      <div class="timeline" id="timeline"><span class="tl-head">Ход выполнения</span></div>
+      <div class="badge-mode" id="badge-mode">режим: <b>демо</b></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ---------- topology (идентично исходнику) ----------
+const NODES=[
+ {id:"orch",core:true},
+ {id:"script",ab:"СЦР",nm:"Сценарист",c:"--violet",x:30,y:16,type:"LLM-агент",
+   role:"Кино-сценарист учебного кейса WTO. Пишет диалог Амбассадор/Партнёр/Тренер по законам кино, реплики ≤30 слов.",
+   in:"ТЗ менеджера / транскрипт",out:"Сценарий-диалог",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"«Управляющая лаунжа: маржа просядет. — Амбассадор отрабатывает фактом-якорем.»"},
+ {id:"story",ab:"РАС",nm:"Раскадровка",c:"--violet",x:55,y:11,type:"LLM-агент",
+   role:"Режиссёр раскадровки. Бьёт сценарий на сцены (1 спикер = 1 сцена), считает длительность по pacing-таблице.",
+   in:"Сценарий",out:"JSON-массив сцен",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"Beat реакции 3–6с · Beat работы ≤13с · Beat разбора 15–25с"},
+ {id:"editor",ab:"МНТ",nm:"Монтажёр",c:"--violet",x:80,y:24,type:"LLM-агент",
+   role:"План монтажа: переходы, титры, главы, intro/CTA. Расставляет Unicode-ударения (U+0301) для озвучки.",
+   in:"Сцены + сценарий",out:"Edit plan",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"«догово́р», «кварта́л» — ударения для ElevenLabs"},
+ {id:"illus",ab:"ИЛЛ",nm:"Иллюстратор",c:"--violet",x:88,y:50,type:"LLM → Медиа",
+   role:"Concept artist. Промпт фона без людей (16:9), затем рендер фоновой сцены.",
+   in:"Сцены",out:"Промпт → картинка-фон",model:"prompt: claude-sonnet-4.5 · рендер: Higgsfield Soul",
+   ex:"premium hookah lounge, amber light, empty right corner, 16:9"},
+ {id:"voice",ab:"ГОЛ",nm:"Озвучка",c:"--blue",x:80,y:76,type:"Медиа · сервис",
+   role:"Синтез речи по репликам, отдельный голос на каждую роль. Голос сам ставит ударения по разметке.",
+   in:"Текст реплик",out:"Аудио-дорожки",model:"ElevenLabs multilingual (через прокси)",
+   ex:"voice ambassador / partner / trainer · до 4 параллельно"},
+ {id:"video",ab:"ВИД",nm:"Видео",c:"--blue",x:52,y:88,type:"Медиа · сервис",
+   role:"Two-shot: кадр с двумя персонажами (Soul) → talking-head + lipsync под каждую реплику.",
+   in:"Фон + аудио",out:"Видео-клипы сцен",model:"Higgsfield Soul + Higgsfield Speak",
+   ex:"crop лица → speak → composite обратно в общий кадр"},
+ {id:"render",ab:"СБК",nm:"Сборка",c:"--cyan",x:24,y:80,type:"Инфраструктура",
+   role:"Сшивка сцен встык (fade 0.4с / xfade), нормализация, экспорт 1920×1080.",
+   in:"Клипы + аудио",out:"Готовый MP4",model:"ffmpeg · Remotion 1080p@30 · MinIO(S3)",
+   ex:"xfade=fade:duration=0.4 · -t 30 на сцену"},
+ {id:"qc",ab:"QC",nm:"Контролёр",c:"--violet",x:13,y:54,type:"LLM-агент · vision",
+   role:"Смотрит 5 кадров финала + метаданные, оценивает визуал и полноту. Выдаёт passed / score / issues.",
+   in:"Рендер",out:"QC-отчёт → статус review",model:"OpenRouter · claude-sonnet-4.5 (vision)",
+   ex:"passed=true · score=0.92 · issues:[]"},
+ {id:"arch",ab:"АРХ",nm:"Архивариус",c:"--violet",x:18,y:28,type:"LLM-агент",
+   role:"После приёмки урока превращает кейс в карточку для будущих сценаристов. База учится на себе.",
+   in:"Brief + script",out:"Карточка кейса (JSON)",model:"OpenRouter · claude-sonnet-4.5",
+   ex:"→ notes/sales-knowledge-base/cases/*.md"},
+];
+
+// pipeline order (по шагам steps.py)
+const FLOW=["script","story","editor","illus","voice","video","render","qc","arch"];
+
+const SCENARIOS=[
+ {id:1,name:"Урок WTO (полный цикл)",steps:[
+   ["T+00","Задача получена","ORCHESTRATOR","orch"],
+   ["T+01","Сценарий","SCRIPTWRITER","script"],
+   ["T+02","Раскадровка","STORYBOARD","story"],
+   ["T+03","Монтаж + ударения","EDITOR","editor"],
+   ["T+04","Фоны сцен","ILLUSTRATOR","illus"],
+   ["T+05","Озвучка","ELEVENLABS","voice"],
+   ["T+06","Видео + lipsync","HIGGSFIELD","video"],
+   ["T+07","Сборка MP4","FFMPEG","render"],
+   ["T+08","Контроль качества","QC","qc"],
+   ["T+09","Карточка кейса","ARCHIVIST","arch"]]},
+ {id:2,name:"Готовый сценарий (draft)",steps:[
+   ["T+00","Сценарий принят","ORCHESTRATOR","orch"],
+   ["T+01","Раскадровка","STORYBOARD","story"],
+   ["T+02","Монтаж","EDITOR","editor"],
+   ["T+03","Фоны","ILLUSTRATOR","illus"],
+   ["T+04","Озвучка","ELEVENLABS","voice"],
+   ["T+05","Видео","HIGGSFIELD","video"],
+   ["T+06","Сборка","FFMPEG","render"],
+   ["T+07","QC","QC","qc"]]},
+ {id:3,name:"Только озвучка+видео",steps:[
+   ["T+00","Сцены готовы","ORCHESTRATOR","orch"],
+   ["T+01","Озвучка","ELEVENLABS","voice"],
+   ["T+02","Видео","HIGGSFIELD","video"],
+   ["T+03","Сборка","FFMPEG","render"]]},
+];
+
+// map stage label (from /api/status) -> node id
+const STAGE2NODE={
+  "Сценарий":"script","Раскадровка":"story","Фоны":"illus",
+  "Озвучка":"voice","Видео":"video","Сборка":"render","QC":"qc"
+};
+
+// ---------- DOM refs ----------
+const stage=document.getElementById('stage');
+const edges=document.getElementById('edges');
+const core=document.getElementById('core');
+const elById={};
+
+function v(name){
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// ---------- build nodes ----------
+NODES.filter(n=>!n.core).forEach((n,i)=>{
+  const el=document.createElement('div');
+  el.className='node idle';
+  el.style.left=n.x+'%';
+  el.style.top=n.y+'%';
+  el.style.setProperty('--c',v(n.c));
+  el.style.animationDelay=(i*55)+'ms';
+  el.innerHTML=`<div class="h"><span class="ab">${n.ab}</span><span class="nm">${n.nm}</span></div>
+    <div class="meta">${n.type}</div>
+    <div class="st"><i></i><span class="lbl">ожидание</span></div>`;
+  el.onclick=()=>select(n.id);
+  stage.appendChild(el);
+  elById[n.id]=el;
+});
+
+function nodeCenter(id){
+  if(id==="orch"){
+    const r=core.getBoundingClientRect(),s=stage.getBoundingClientRect();
+    return {x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};
+  }
+  const el=elById[id],s=stage.getBoundingClientRect(),r=el.getBoundingClientRect();
+  return {x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};
+}
+
+// ---------- edges ----------
+let flowPaths={};
+
+function drawEdges(){
+  const W=stage.clientWidth,H=stage.clientHeight;
+  edges.setAttribute('viewBox',`0 0 ${W} ${H}`);
+
+  let html='';
+  flowPaths={};
+
+  // SVG defs: filters for premium glow effects
+  html+=`<defs>
+    <filter id="glow-edge" x="-30%" y="-150%" width="160%" height="400%">
+      <feGaussianBlur stdDeviation="2.8" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glow-dot" x="-200%" y="-200%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>`;
+
+  // hierarchy: core -> each node (dotted dim lines)
+  NODES.filter(n=>!n.core).forEach(n=>{
+    const a=nodeCenter("orch"),b=nodeCenter(n.id);
+    html+=`<path d="${curve(a,b)}" stroke="${v('--dim')}" stroke-width="1" fill="none" stroke-dasharray="2 9" opacity=".55"/>`;
+  });
+
+  // pipeline flow paths (sequential)
+  for(let i=0;i<FLOW.length-1;i++){
+    const a=nodeCenter(FLOW[i]),b=nodeCenter(FLOW[i+1]);
+    const id=`f_${FLOW[i]}_${FLOW[i+1]}`;
+    html+=`<path id="${id}" d="${curve(a,b)}" stroke="${v('--line2')}" stroke-width="1.8" fill="none" class="flowedge" data-from="${FLOW[i]}" data-to="${FLOW[i+1]}"/>`;
+  }
+
+  // feedback: qc -> orch (dashed amber)
+  const a=nodeCenter("qc"),b=nodeCenter("orch");
+  html+=`<path d="${curve(a,b)}" stroke="${v('--amber')}" stroke-width="1.2" fill="none" stroke-dasharray="5 5" opacity=".32"/>`;
+
+  edges.innerHTML=html;
+}
+
+function curve(a,b){
+  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+  const dx=b.x-a.x,dy=b.y-a.y,k=0.16;
+  const cx=mx-dy*k,cy=my+dx*k;
+  return `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+}
+
+// ---------- inspector ----------
+let selected=null;
+function select(id){
+  const n=NODES.find(x=>x.id===id);if(!n||n.core)return;
+  document.querySelectorAll('.node').forEach(e=>e.classList.remove('sel'));
+  elById[id].classList.add('sel');
+  selected=id;
+  document.getElementById('ins-mode').textContent=n.nm.toLowerCase();
+  const col=v(n.c);
+  document.getElementById('ins-body').innerHTML=`<div class="ins-card">
+    <div class="title">
+      <span class="ab" style="color:${col};border:1px solid ${col};background:${col}22">${n.ab}</span>
+      <span class="nm">${n.nm}</span>
+    </div>
+    <div class="role">${n.role}</div>
+    <div class="kv"><div class="k">Тип</div><div class="v">${n.type}</div></div>
+    <div class="kv"><div class="k">Вход</div><div class="v">${n.in}</div></div>
+    <div class="kv"><div class="k">Выход</div><div class="v">${n.out}</div></div>
+    <div class="kv"><div class="k">Модель / сервис</div><div class="v mono">${n.model}</div></div>
+    <div class="kv"><div class="k">Пример</div><div class="v" style="color:var(--mut);font-style:italic;font-size:11.5px">${n.ex}</div></div>
+  </div>`;
+}
+
+// ---------- scenarios + run ----------
+let curScen=SCENARIOS[0],running=false,timer=null;
+const scenBtns=document.getElementById('scen-btns');
+SCENARIOS.forEach((s,i)=>{
+  const b=document.createElement('button');
+  b.className='sbtn'+(i===0?' on':'');
+  b.innerHTML=`<span class="n">0${s.id}</span> ${s.name}`;
+  b.onclick=()=>{
+    if(running)return;
+    curScen=s;
+    [...scenBtns.children].forEach(c=>c.classList.remove('on'));
+    b.classList.add('on');
+    buildTimeline();
+    resetMap();
+  };
+  scenBtns.appendChild(b);
+});
+
+const timeline=document.getElementById('timeline');
+
+function buildTimeline(){
+  timeline.innerHTML='<span class="tl-head">Ход выполнения</span>';
+  curScen.steps.forEach(st=>{
+    const d=document.createElement('div');
+    d.className='tstep';
+    d.innerHTML=`<div class="tt">${st[0]}</div>
+      <div class="nm">${st[1]}</div>
+      <div class="dotline"><span class="d"></span><span class="ll"></span></div>
+      <div class="ag">${st[2]}</div>`;
+    timeline.appendChild(d);
+  });
+}
+
+function resetMap(){
+  document.querySelectorAll('.node').forEach(e=>{
+    e.classList.remove('done','active');
+    e.classList.add('idle');
+    e.querySelector('.lbl').textContent='ожидание';
+  });
+  [...timeline.querySelectorAll('.tstep')].forEach(t=>t.classList.remove('done','active'));
+  document.querySelectorAll('.flowedge').forEach(p=>{
+    p.setAttribute('stroke',v('--line2'));
+    p.setAttribute('stroke-width','1.8');
+    p.removeAttribute('filter');
+  });
+  core.classList.remove('busy');
+  setCore('Ожидание задачи',v('--cyan'));
+}
+
+function setCore(t,col){
+  document.getElementById('corestate').textContent=t;
+  document.getElementById('coredot').style.background=col;
+}
+
+function setNode(id,state,lbl){
+  if(id==="orch")return;
+  const el=elById[id];if(!el)return;
+  el.classList.remove('idle','active','done');
+  el.classList.add(state);
+  el.querySelector('.lbl').textContent=lbl||state;
+}
+
+function litEdgeTo(id,col){
+  document.querySelectorAll('.flowedge').forEach(p=>{
+    if(p.dataset.to===id){
+      p.setAttribute('stroke',col);
+      p.setAttribute('stroke-width','2.5');
+      p.setAttribute('filter','url(#glow-edge)');
+      animateDot(p,col);
+    }
+  });
+}
+
+// Premium comet-trail animation: 3-circle trailing dot
+function animateDot(path,col){
+  const ns="http://www.w3.org/2000/svg";
+  const len=path.getTotalLength();
+
+  // lead dot + 2 trailing echoes
+  const cfg=[
+    {r:3.6,  op:1.0,  filter:'url(#glow-dot)'},
+    {r:2.2,  op:0.45, filter:null},
+    {r:1.2,  op:0.18, filter:null},
+  ];
+  const circles=cfg.map(c=>{
+    const el=document.createElementNS(ns,'circle');
+    el.setAttribute('r',c.r);
+    el.setAttribute('fill',col);
+    el.setAttribute('opacity',c.op);
+    if(c.filter)el.setAttribute('filter',c.filter);
+    edges.appendChild(el);
+    return el;
+  });
+
+  const duration=820;
+  const lag=0.07; // fraction behind lead
+  let t0=null;
+
+  function step(ts){
+    if(!t0)t0=ts;
+    const k=Math.min(1,(ts-t0)/duration);
+    circles.forEach((c,i)=>{
+      const off=Math.max(0,k-i*lag);
+      const pt=path.getPointAtLength(len*off);
+      c.setAttribute('cx',pt.x);
+      c.setAttribute('cy',pt.y);
+    });
+    if(k<1){requestAnimationFrame(step);}
+    else{circles.forEach(c=>c.remove());}
+  }
+  requestAnimationFrame(step);
+}
+
+function runScenario(){
+  if(running){return;}
+  running=true;
+  document.getElementById('badge-mode').innerHTML='режим: <b>демо-прогон</b>';
+  document.getElementById('sysmode').textContent='ИДЁТ ПРОИЗВОДСТВО';
+  resetMap();
+  core.classList.add('busy');
+  const steps=curScen.steps;
+  let i=0;
+  const tsteps=timeline.querySelectorAll('.tstep');
+
+  function tick(){
+    if(i>0){
+      const prev=steps[i-1];
+      tsteps[i-1].classList.remove('active');
+      tsteps[i-1].classList.add('done');
+      if(prev[3]!=="orch")setNode(prev[3],'done','готово');
+    }
+    if(i>=steps.length){finish();return;}
+    const st=steps[i];
+    tsteps[i].classList.add('active');
+    setCore(st[1],v('--amber'));
+    if(st[3]!=="orch"){
+      setNode(st[3],'active','работает');
+      litEdgeTo(st[3],v('--cyan'));
+      select(st[3]);
+    }
+    i++;
+    timer=setTimeout(tick,1150);
+  }
+  tick();
+
+  function finish(){
+    running=false;
+    core.classList.remove('busy');
+    setCore('Готово · урок собран',v('--green'));
+    document.getElementById('sysmode').textContent='СИСТЕМА В НОРМЕ';
+    document.getElementById('badge-mode').innerHTML='режим: <b>демо</b>';
+    document.querySelectorAll('.flowedge').forEach(p=>p.setAttribute('stroke',v('--green')));
+  }
+}
+
+document.getElementById('btn-start').onclick=runScenario;
+document.getElementById('btn-reset').onclick=()=>{
+  if(timer)clearTimeout(timer);
+  running=false;
+  document.getElementById('sysmode').textContent='СИСТЕМА В НОРМЕ';
+  resetMap();
+};
+
+// ---------- clock ----------
+function tickClock(){
+  const d=new Date();
+  document.getElementById('clock').textContent=d.toLocaleTimeString('ru-RU')+' MSK';
+}
+setInterval(tickClock,1000);
+tickClock();
+
+// ---------- live data (graceful) ----------
+let liveOn=false;
+function applyLive(d){
+  if(!d||d.error){return;}
+  liveOn=true;
+  const s=d.summary||{};
+  document.getElementById('s-active').textContent=s.in_progress||0;
+  document.getElementById('s-queue').textContent=s.queued||0;
+  const tot=(d.tasks||[]).length;
+  const ok=(s.approved||0)+(s.published||0)+(s.review||0);
+  document.getElementById('s-succ').textContent=tot?Math.round(ok/tot*100)+'%':'—';
+  // если есть активная задача и НЕ идёт демо — подсветим её этап на карте
+  if(!running){
+    const t=(d.tasks||[]).find(x=>x.status==='in_progress');
+    if(t){
+      core.classList.add('busy');
+      document.getElementById('badge-mode').innerHTML='режим: <b style="color:var(--green)">LIVE прод</b>';
+      document.getElementById('sysmode').textContent='ИДЁТ ПРОИЗВОДСТВО';
+      const active=(t.stages||[]).find(st=>st.active);
+      const doneIds=new Set();
+      (t.stages||[]).forEach(st=>{const nid=STAGE2NODE[st.name];if(nid&&st.done)doneIds.add(nid);});
+      Object.values(STAGE2NODE).forEach(nid=>{
+        if(doneIds.has(nid))setNode(nid,'done','готово');
+        else setNode(nid,'idle','ожидание');
+      });
+      if(active&&STAGE2NODE[active.name]){
+        setNode(STAGE2NODE[active.name],'active','работает');
+        setCore(active.name,v('--amber'));
+      }
+    }else if(liveOn){
+      core.classList.remove('busy');
+      document.getElementById('badge-mode').innerHTML='режим: <b style="color:var(--green)">LIVE прод</b>';
+    }
+  }
+}
+
+function poll(){
+  fetch('/api/status').then(r=>r.json()).then(applyLive).catch(()=>{/* offline → демо-режим */});
+}
+
+// ---------- init ----------
+buildTimeline();
+resetMap();
+drawEdges();
+window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(drawEdges,120);});
+poll();
+setInterval(poll,2500);
+</script>
+</body>
+</html>

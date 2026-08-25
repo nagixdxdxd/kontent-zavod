@@ -1,0 +1,49 @@
+{
+  "name": "wto_dynamic",
+  "label": "WTO — динамичный (короткая форма)",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "speed": 1.22,
+  "font_primary": "PT Sans",
+  "font_secondary": "PT Sans Narrow",
+  "color_accent": "#E8B84B",
+  "color_bg": "#0B0B0C",
+  "intro": {
+    "clip_path": "",
+    "sound_path": ""
+  },
+  "subtitles": {
+    "enabled": true,
+    "font": "PT Sans",
+    "size_px": 84,
+    "bold": true,
+    "uppercase": true,
+    "primary_color": "&H00FFFFFF",
+    "highlight_color": "&H004BB8E8",
+    "outline_color": "&H00000000",
+    "outline_px": 5,
+    "shadow_px": 3,
+    "alignment": 2,
+    "margin_v_px": 180,
+    "max_chars": 22,
+    "negation_strike": true,
+    "negation_words": ["не", "нет", "никогда", "нельзя", "без"]
+  },
+  "transition": {
+    "kind": "cut",
+    "duration_sec": 0.7
+  },
+  "rhythm": {
+    "active_sec": 2.0,
+    "moderate_active_sec": 2.8,
+    "moderate_sec": 3.5,
+    "punch_zoom": 1.18
+  },
+  "broll": {
+    "enabled": true,
+    "max_count": 8,
+    "clip_sec": 2.0,
+    "query_hints": ["premium hookah lounge", "tobacco production", "night bar atmosphere"]
+  }
+}

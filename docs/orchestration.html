@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Контент-завод WTO — Карта оркестрации</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070b;--bg2:#070c12;
+  --glass:rgba(13,19,27,.62);--glass2:rgba(16,23,32,.78);
+  --hair:rgba(255,255,255,.07);--hair2:rgba(255,255,255,.12);
+  --txt:#eef3f9;--txt2:#c3ccd6;--mut:#7a8696;--dim:#48525f;--ghost:#2a3340;
+  --cyan:#36e0e6;--cyan-d:#0fb6c6;--gold:#f3b24c;--gold-d:#e0902a;
+  --green:#34d27b;--blue:#5aa6ff;--violet:#a98bff;--red:#ef5f76;
+  --ease:cubic-bezier(.22,.61,.36,1);--ease2:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:"Inter",ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  color:var(--txt);background:var(--bg);overflow:hidden;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;letter-spacing:.1px;
+}
+/* film grain + ambient */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;mix-blend-mode:overlay;opacity:.5;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");}
+.app{display:grid;grid-template-rows:60px auto 1fr 144px;grid-template-columns:1fr 336px;height:100vh;position:relative;z-index:1}
+/* ───────── TOP BAR ───────── */
+.top{grid-column:1/3;grid-row:1;display:flex;align-items:center;gap:24px;padding:0 24px;position:relative;
+  background:linear-gradient(180deg,rgba(10,15,21,.92),rgba(10,15,21,.34));backdrop-filter:blur(18px)}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(54,224,230,.35) 18%,rgba(243,178,76,.28) 70%,transparent)}
+.logo{display:flex;align-items:center;gap:13px}
+.logo .mark{position:relative;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--cyan);
+  background:linear-gradient(145deg,rgba(54,224,230,.16),rgba(54,224,230,.02));border:1px solid rgba(54,224,230,.3);
+  box-shadow:0 0 22px rgba(54,224,230,.22),inset 0 1px 0 rgba(255,255,255,.12)}
+.logo .mark svg{width:19px;height:19px}
+.logo .t1{font-weight:700;font-size:16px;letter-spacing:-.2px}
+.logo .t2{font-size:9.5px;letter-spacing:2.4px;color:var(--mut);text-transform:uppercase;margin-top:1px}
+.brand{background:linear-gradient(90deg,var(--gold),#ffd98a);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800}
+.stats{display:flex;gap:9px;margin-left:auto}
+.stat{position:relative;border:1px solid var(--hair);border-radius:11px;padding:7px 14px 8px;min-width:86px;
+  background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.005));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 8px rgba(0,0,0,.3)}
+.stat .k{font-size:8.5px;letter-spacing:1.6px;color:var(--mut);text-transform:uppercase;font-weight:600}
+.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px;
+  font-feature-settings:"tnum";letter-spacing:-.4px}
+.stat .v.good{background:linear-gradient(90deg,var(--green),#7fe6ab);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat.accent{border-color:rgba(54,224,230,.28);box-shadow:inset 0 1px 0 rgba(54,224,230,.14),0 0 16px rgba(54,224,230,.08)}
+.clock{margin-left:20px;text-align:right;padding-left:20px;border-left:1px solid var(--hair)}
+.clock .time{font-family:"Spline Sans Mono",monospace;font-variant-numeric:tabular-nums;font-weight:500;font-size:15px;letter-spacing:.5px}
+.clock .sys{font-size:9.5px;letter-spacing:1.4px;color:var(--green);display:flex;align-items:center;gap:7px;justify-content:flex-end;text-transform:uppercase;margin-top:3px;font-weight:600}
+.clock .sys i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(52,210,123,.6);animation:pulse 1.8s var(--ease) infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,210,123,.6)}70%{box-shadow:0 0 0 8px rgba(52,210,123,0)}100%{box-shadow:0 0 0 0 rgba(52,210,123,0)}}
+/* ───────── STAGE ───────── */
+.stage{grid-column:1;grid-row:3;position:relative;overflow:hidden;
+  background:
+    radial-gradient(1100px 620px at 50% 46%,rgba(30,46,66,.55),transparent 62%),
+    radial-gradient(700px 500px at 12% 8%,rgba(54,224,230,.06),transparent 60%),
+    radial-gradient(760px 540px at 92% 96%,rgba(243,178,76,.06),transparent 60%),
+    radial-gradient(140% 140% at 50% 50%,transparent 58%,rgba(0,0,0,.55) 100%);}
+.stage::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+  background-size:28px 28px;mask-image:radial-gradient(circle at 50% 46%,#000 30%,transparent 78%)}
+.edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+/* core */
+.core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:172px;height:172px;border-radius:50%;display:grid;place-items:center}
+.core::before{content:"";position:absolute;inset:-40px;border-radius:50%;
+  background:radial-gradient(circle,rgba(54,224,230,.18),transparent 65%);animation:corona 4.5s var(--ease) infinite}
+@keyframes corona{0%,100%{opacity:.45;transform:scale(.92)}50%{opacity:.85;transform:scale(1.06)}}
+.core.busy::before{background:radial-gradient(circle,rgba(243,178,76,.22),transparent 65%)}
+.core .ring{position:absolute;border-radius:50%}
+.core .ring.r1{inset:0;border:1px solid rgba(54,224,230,.22);animation:spin 26s linear infinite}
+.core .ring.r2{inset:20px;border:1px dashed rgba(54,224,230,.16);animation:spin 18s linear infinite reverse}
+.core .ring.r3{inset:40px;border:1px solid rgba(255,255,255,.05);animation:spin 34s linear infinite}
+.core .orbit{position:absolute;inset:0;animation:spin 9s linear infinite}
+.core .orbit i{position:absolute;top:-3px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.core .orbit.o2{inset:20px;animation-duration:7s;animation-direction:reverse}
+.core .orbit.o2 i{background:var(--gold);box-shadow:0 0 9px var(--gold);width:4px;height:4px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.core .hexwrap{position:relative;z-index:2;filter:drop-shadow(0 0 18px rgba(54,224,230,.55));transition:filter .6s var(--ease)}
+.core.busy .hexwrap{filter:drop-shadow(0 0 22px rgba(243,178,76,.7))}
+.core .hexwrap svg{width:62px;height:62px;animation:breathe 3.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.core-label{position:absolute;left:50%;top:calc(50% + 104px);transform:translateX(-50%);text-align:center;white-space:nowrap}
+.core-label .l1{font-weight:700;letter-spacing:.2px;font-size:15px}
+.core-label .l2{font-size:11px;color:var(--mut);display:flex;align-items:center;gap:7px;justify-content:center;margin-top:3px;letter-spacing:.3px}
+.core-label .l2 i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);transition:.4s}
+/* nodes */
+.node{position:absolute;transform:translate(-50%,-50%);width:198px;cursor:pointer;border-radius:13px;
+  background:var(--glass);backdrop-filter:blur(13px);border:1px solid var(--hair);padding:11px 13px;
+  box-shadow:0 10px 30px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.06);
+  opacity:0;animation:nodeIn .7s var(--ease2) forwards;transition:transform .28s var(--ease),border-color .35s,box-shadow .35s}
+@keyframes nodeIn{from{opacity:0;transform:translate(-50%,-50%) translateY(14px) scale(.96);filter:blur(6px)}to{opacity:1;transform:translate(-50%,-50%) translateY(0) scale(1);filter:blur(0)}}
+.node::after{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;border-radius:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent)}
+.node:hover{transform:translate(-50%,-50%) translateY(-3px) scale(1.04);border-color:color-mix(in srgb,var(--c) 55%,transparent);
+  box-shadow:0 16px 42px rgba(0,0,0,.5),0 0 26px color-mix(in srgb,var(--c) 22%,transparent),inset 0 1px 0 rgba(255,255,255,.08)}
+.node .bar{position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:3px;background:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 60%,transparent)}
+.node .h{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.node .ab{font-size:9px;font-weight:700;letter-spacing:.7px;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 50%,transparent);
+  border-radius:6px;padding:2px 6px;background:color-mix(in srgb,var(--c) 12%,transparent)}
+.node .nm{font-weight:600;font-size:14px;letter-spacing:-.2px}
+.node .meta{font-size:10.5px;color:var(--mut);letter-spacing:.2px}
+.node .st{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:9.5px;letter-spacing:1px;color:var(--dim);text-transform:uppercase;font-weight:600}
+.node .st i{width:8px;height:8px;border-radius:50%;background:var(--dim);transition:.3s;flex:none}
+.node.done{border-color:rgba(52,210,123,.45);box-shadow:0 10px 30px rgba(0,0,0,.42),inset 0 0 0 1px rgba(52,210,123,.12),inset 0 1px 0 rgba(255,255,255,.06)}
+.node.done .st i{background:var(--green);box-shadow:0 0 10px var(--green)}
+.node.done .st{color:var(--green)}
+.node.active{border-color:rgba(243,178,76,.6);
+  box-shadow:0 16px 44px rgba(0,0,0,.5),0 0 34px rgba(243,178,76,.26),inset 0 0 0 1px rgba(243,178,76,.18),inset 0 1px 0 rgba(255,255,255,.08);
+  animation:nodeIn .7s var(--ease2) forwards,activeGlow 1.6s ease-in-out infinite}
+@keyframes activeGlow{0%,100%{box-shadow:0 16px 44px rgba(0,0,0,.5),0 0 30px rgba(243,178,76,.2),inset 0 0 0 1px rgba(243,178,76,.18)}50%{box-shadow:0 16px 48px rgba(0,0,0,.5),0 0 46px rgba(243,178,76,.4),inset 0 0 0 1px rgba(243,178,76,.3)}}
+.node.active .st i{background:var(--gold);box-shadow:0 0 12px var(--gold);animation:blink 1s infinite}
+.node.active .st{color:var(--gold)}
+@keyframes blink{50%{opacity:.4}}
+.node.sel{outline:1px solid rgba(54,224,230,.7);outline-offset:3px}
+/* legend */
+.legend{position:absolute;left:20px;bottom:18px;background:var(--glass2);border:1px solid var(--hair);border-radius:12px;
+  padding:12px 15px;backdrop-filter:blur(12px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.legend .lt{font-size:9px;letter-spacing:1.8px;color:var(--mut);text-transform:uppercase;margin-bottom:9px;font-weight:600}
+.legend .row{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--txt2);margin:5px 0}
+.legend .ln{width:28px;height:0}
+.legend .ln.hi{border-top:2px dotted var(--dim)}
+.legend .ln.flow{border-top:2px solid var(--cyan)}
+.legend .ln.done{border-top:2px solid var(--green)}
+.legend .ln.fb{border-top:2px dashed var(--gold)}
+/* ───────── ЖИВЫЕ ЗАДАЧИ ─────────
+   Отдельной полосой сверху, а не поверх схемы: заказчик показал скриншот, где
+   плашка накрывала помощников и обрезала текст. Открывается и закрывается,
+   выбор запоминается. */
+.jobs{grid-column:1/3;grid-row:2;display:none;background:linear-gradient(180deg,rgba(12,18,26,.92),rgba(10,15,21,.6));
+  border-bottom:1px solid var(--hair);backdrop-filter:blur(14px)}
+.jobs.on{display:block}
+.jobs .lt{display:flex;align-items:center;gap:10px;padding:9px 24px;cursor:pointer;user-select:none;
+  font-size:9px;letter-spacing:1.8px;color:var(--mut);text-transform:uppercase;font-weight:600}
+.jobs .lt:hover{color:var(--txt2)}
+/* Вкладки: слева задачи, справа ключи и остатки. */
+.tab{padding:3px 9px;border-radius:7px;border:1px solid transparent;cursor:pointer;letter-spacing:1.6px}
+.tab:hover{color:var(--txt2)}
+.tab.on{color:var(--txt);border-color:var(--hair2);background:rgba(255,255,255,.05)}
+.keys{display:none;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;padding:0 24px 14px;align-items:start}
+.jobs.keys-on .keys{display:grid}
+.jobs.keys-on .jobs-body{display:none}
+.jobs.closed .keys{display:none}
+.key{background:var(--glass2);border:1px solid var(--hair);border-radius:11px;padding:11px 14px;min-width:0}
+.key .nm{font-size:11px;color:var(--mut);letter-spacing:.4px;display:flex;align-items:center;gap:7px}
+.key .nm i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);flex:0 0 auto}
+.key.bad .nm i{background:var(--red);box-shadow:0 0 8px var(--red)}
+.key .v{font-size:20px;font-weight:700;letter-spacing:-.4px;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.key.bad .v{color:#ff8a8a}
+.key .d{font-size:11.5px;color:var(--txt2)}
+.key .x{font-size:10.5px;color:var(--mut);margin-top:5px}
+.key a{color:var(--cyan);text-decoration:none;font-size:10.5px}
+.key a:hover{text-decoration:underline}
+.key .guide{margin-top:8px;border-top:1px dashed var(--hair);padding-top:7px}
+.key .gbtn{cursor:pointer;font-size:11px;color:var(--cyan);user-select:none;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.key .gbtn:hover{text-decoration:underline}
+.key .gbtn i{font-style:normal;transition:transform .2s;flex:0 0 auto}
+.key .guide.open .gbtn i{transform:rotate(180deg)}
+.key .gbody{display:none;font-size:11.5px;color:var(--txt2);line-height:1.45}
+.key .guide.open .gbody{display:block;margin-top:6px}
+.key .gbody .gh{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:6px 0 2px}
+.key .gbody p{margin:0 0 4px}
+.refs{display:none;padding:0 24px 14px}
+.jobs.refs-on .refs{display:block}
+.jobs.refs-on .jobs-body,.jobs.refs-on .keys{display:none}
+.jobs.closed .refs{display:none}
+.composer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.composer .attach{cursor:pointer;font-size:17px;padding:7px 11px;border:1px solid var(--hair);border-radius:9px;background:var(--glass2);transition:.15s}
+.composer .attach:hover{border-color:var(--cyan)}
+.composer .fname{font-size:11px;color:var(--mut);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer select{background:var(--glass2);border:1px solid var(--hair);border-radius:9px;color:var(--txt2);font-size:12px;padding:8px 10px;outline:none}
+.composer input[type=text]{flex:1;min-width:200px;background:var(--glass2);border:1px solid var(--hair);border-radius:9px;color:var(--txt);font-size:13px;padding:8px 12px;outline:none}
+.composer input[type=text]:focus{border-color:var(--cyan)}
+.composer button{background:rgba(54,224,230,.14);border:1px solid var(--cyan);color:var(--cyan);border-radius:9px;font-size:12.5px;font-weight:600;padding:8px 16px;cursor:pointer;transition:.15s}
+.composer button:hover{background:rgba(54,224,230,.25)}
+.composer button:disabled{opacity:.45;cursor:default}
+.feed{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto}
+.ref{display:flex;gap:12px;align-items:flex-start;background:var(--glass2);border:1px solid var(--hair);border-radius:11px;padding:10px 12px}
+.ref .thumb{width:96px;height:64px;border-radius:8px;object-fit:cover;background:#0a0e13;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--mut);overflow:hidden}
+.ref .thumb img,.ref .thumb video{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.ref .rbody{flex:1;min-width:0}
+.ref .rcap{font-size:13px;color:var(--txt);line-height:1.4;word-break:break-word;white-space:pre-wrap}
+.ref .rmeta{font-size:10.5px;color:var(--mut);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap}
+.ref .rcat{border:1px solid var(--hair);border-radius:6px;padding:1px 7px}
+.ref .rdel{cursor:pointer;color:var(--mut);font-size:15px;padding:0 4px;flex:0 0 auto}
+.ref .rdel:hover{color:#ff8a8a}
+.refs-empty{color:var(--mut);text-align:center;padding:26px;border:1px dashed var(--hair);border-radius:11px;font-size:12.5px}
+.refs-hint{font-size:10.5px;color:var(--mut);margin:-4px 0 10px}
+.jobs .lt .cnt{color:var(--cyan)}
+.jobs .lt .tog{margin-left:auto;display:flex;align-items:center;gap:7px;letter-spacing:.6px}
+.jobs .lt .tog i{font-style:normal;transition:transform .18s}
+.jobs.closed .lt .tog i{transform:rotate(-90deg)}
+.jobs-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;
+  padding:0 24px 14px;max-height:34vh;overflow:auto}
+.jobs.closed .jobs-body{display:none}
+/* min-width:0 обязателен: без него длинная строка внутри распирает колонку
+   сетки, и карточки наезжают друг на друга (поймали на живой панели). */
+.job{background:var(--glass2);border:1px solid var(--hair);border-radius:11px;padding:10px 13px;min-width:0;overflow:hidden}
+.job .hd{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;margin-bottom:3px;min-width:0}
+.job .hd .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .hd .id{flex:0 0 auto}
+.job .hd .id{color:var(--cyan)}
+.job .hd .st{flex:0 0 auto;font-size:9px;letter-spacing:.6px;text-transform:uppercase;padding:2px 6px;border-radius:5px;
+  white-space:nowrap;background:rgba(255,255,255,.06);color:var(--mut)}
+.job.job-run .hd .st{background:rgba(240,190,80,.16);color:var(--gold)}
+.job.job-ok .hd .st{background:rgba(70,220,150,.15);color:var(--green)}
+.job.job-bad .hd .st{background:rgba(255,90,90,.16);color:#ff8a8a}
+.job .sub{font-size:10.5px;color:var(--mut);margin-bottom:5px}
+.job .note{font-size:11.5px;color:var(--txt2);line-height:1.45}
+.job .bar{height:3px;border-radius:2px;background:rgba(255,255,255,.07);margin:6px 0 4px;overflow:hidden}
+.job .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--green))}
+/* Подробности по клику: чем задача занималась и когда. */
+.job{cursor:pointer;transition:border-color .15s}
+.job:hover{border-color:var(--hair2)}
+.job .more{margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.06);display:none}
+.job.open{grid-column:1/-1}
+.job.open .more{display:block}
+.job .more .k{font-size:8.5px;letter-spacing:1.6px;color:var(--mut);text-transform:uppercase;font-weight:600;margin:9px 0 5px}
+.job .more .brief{font-size:11.5px;color:var(--txt2);line-height:1.5;white-space:pre-wrap}
+.job .more .facts{display:flex;flex-wrap:wrap;gap:14px;font-size:11px;color:var(--txt2)}
+.job .more .facts b{color:var(--txt);font-weight:600}
+.tl{display:grid;grid-template-columns:auto auto 1fr;gap:3px 10px;font-size:11px;align-items:baseline}
+.tl .tm{color:var(--mut);font-family:"Spline Sans Mono",monospace;font-size:10px;font-variant-numeric:tabular-nums}
+.tl .nm{color:var(--txt);font-weight:600}
+.tl .dt{color:var(--mut)}
+.job .more .hint{font-size:10px;color:var(--dim);margin-top:9px}
+/* ───────── INSPECTOR ───────── */
+.inspector{grid-column:2;grid-row:3;border-left:1px solid var(--hair);background:linear-gradient(180deg,rgba(9,14,20,.78),rgba(9,14,20,.4));
+  backdrop-filter:blur(16px);padding:22px 20px;overflow:auto}
+.inspector h2{font-size:10px;letter-spacing:2.2px;color:var(--mut);text-transform:uppercase;margin:0 0 18px;font-weight:600;display:flex;gap:7px}
+.inspector h2 b{color:var(--cyan);font-weight:600}
+.ins-empty{color:var(--mut);font-size:13px;line-height:1.7}
+.ins-empty b{color:var(--cyan)}
+.ins-card .title{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.ins-card .title .ab{font-size:9px;font-weight:700;letter-spacing:.7px;border-radius:6px;padding:3px 7px}
+.ins-card .title .nm{font-size:19px;font-weight:700;letter-spacing:-.3px}
+.ins-card .role{color:var(--txt2);font-size:12.5px;line-height:1.55;margin-bottom:18px}
+.kv{margin-bottom:14px;padding-bottom:13px;border-bottom:1px solid rgba(255,255,255,.045)}
+.kv:last-child{border-bottom:0}
+.kv .k{font-size:9.5px;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim);margin-bottom:5px;font-weight:600}
+.kv .v{font-size:13px;color:var(--txt)}
+.kv .v.mono{font-family:"Spline Sans Mono",monospace;font-size:11.5px;color:var(--cyan);
+  background:rgba(54,224,230,.06);border:1px solid rgba(54,224,230,.16);border-radius:7px;padding:7px 9px;line-height:1.5}
+.kv .v.ex{color:var(--mut);font-style:italic;line-height:1.5}
+/* ───────── BOTTOM ───────── */
+.bottom{grid-column:1/3;grid-row:4;border-top:1px solid var(--hair);background:linear-gradient(180deg,rgba(8,12,17,.7),rgba(8,12,17,.92));
+  backdrop-filter:blur(18px);display:flex;flex-direction:column;position:relative}
+.bottom::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(54,224,230,.3),transparent)}
+.scen{display:flex;align-items:center;gap:12px;padding:11px 22px;border-bottom:1px solid var(--hair)}
+.scen .lab{font-size:9.5px;letter-spacing:1.8px;color:var(--mut);text-transform:uppercase;font-weight:600}
+.scen .btns{display:flex;gap:8px;flex-wrap:wrap}
+.sbtn{font-size:12px;border:1px solid var(--hair);background:rgba(255,255,255,.02);color:var(--txt2);border-radius:9px;
+  padding:7px 13px;cursor:pointer;transition:.2s var(--ease);display:flex;gap:8px;align-items:center;font-weight:500}
+.sbtn .n{color:var(--cyan);font-variant-numeric:tabular-nums;font-weight:600}
+.sbtn:hover{border-color:rgba(54,224,230,.4);color:var(--txt)}
+.sbtn.on{border-color:rgba(54,224,230,.55);background:rgba(54,224,230,.1);color:var(--txt);box-shadow:0 0 16px rgba(54,224,230,.12)}
+.run{margin-left:auto;display:flex;gap:9px}
+.run button{font-size:12.5px;font-weight:600;border-radius:9px;padding:8px 18px;cursor:pointer;border:1px solid var(--hair2);background:rgba(255,255,255,.03);color:var(--txt2);transition:.2s var(--ease)}
+.run button:hover{color:var(--txt)}
+.run .start{position:relative;border-color:rgba(54,224,230,.55);color:#eafdff;
+  background:linear-gradient(180deg,rgba(54,224,230,.22),rgba(54,224,230,.08));box-shadow:0 0 20px rgba(54,224,230,.2),inset 0 1px 0 rgba(255,255,255,.15);overflow:hidden}
+.run .start:hover{box-shadow:0 0 28px rgba(54,224,230,.35),inset 0 1px 0 rgba(255,255,255,.2)}
+.run .start::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);animation:shimmer 3.4s var(--ease) infinite}
+@keyframes shimmer{0%{left:-60%}55%,100%{left:130%}}
+.timeline{display:flex;gap:0;padding:11px 22px 14px;overflow-x:auto;align-items:flex-start}
+.tl-head{font-size:9.5px;letter-spacing:1.8px;color:var(--mut);text-transform:uppercase;padding-right:20px;white-space:nowrap;align-self:center;font-weight:600}
+.tstep{min-width:154px;position:relative;padding-left:2px}
+.tstep .tt{font-size:9.5px;color:var(--dim);font-variant-numeric:tabular-nums;letter-spacing:1.2px;font-weight:600}
+.tstep .nm{font-size:12.5px;margin:4px 0 3px;color:var(--mut);transition:color .3s;font-weight:500}
+.tstep .ag{font-size:9px;letter-spacing:1.1px;color:var(--ghost);text-transform:uppercase;font-weight:600}
+.tstep .dotline{display:flex;align-items:center;margin:6px 0}
+.tstep .d{width:10px;height:10px;border-radius:50%;background:var(--ghost);flex:none;transition:.35s var(--ease);box-shadow:inset 0 0 0 2px var(--bg)}
+.tstep .ll{height:2px;flex:1;background:var(--ghost);transition:.4s var(--ease)}
+.tstep.done .d{background:var(--green);box-shadow:0 0 8px var(--green),inset 0 0 0 2px var(--bg)}
+.tstep.done .nm{color:var(--txt2)}.tstep.done .ll{background:var(--green)}
+.tstep.active .d{background:var(--gold);box-shadow:0 0 11px var(--gold),inset 0 0 0 2px var(--bg);animation:blink 1s infinite}
+.tstep.active .nm{color:var(--gold)}
+.tstep:last-child .ll{opacity:0}
+.badge-mode{align-self:center;font-size:10px;letter-spacing:1px;color:var(--mut);text-transform:uppercase;font-weight:600;white-space:nowrap}
+.badge-mode b{color:var(--cyan)}
+@media(max-width:1120px){.app{grid-template-columns:1fr 0}.inspector{display:none}}
+</style></head>
+<body>
+<div class="app">
+  <!-- TOP -->
+  <div class="top">
+    <div class="logo">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4.5v9L12 22 4 15.5v-9z"/><circle cx="12" cy="12" r="2.3"/><path d="M12 9.7V6M12 18v-3.7M14 13l3 1.8M10 13l-3 1.8" opacity=".55"/></svg></div>
+      <div><div class="t1">Контент-завод <span class="brand">WTO</span></div>
+      <div class="t2">Как создаётся обучающее видео · онлайн</div></div>
+    </div>
+    <a href="/doctor" class="doc-link" style="font-size:12px;font-weight:600;color:var(--mut);text-decoration:none;padding:7px 14px;border-radius:9px;border:1px solid var(--hair2)">🩺 Доктор</a>
+    <div class="stats">
+      <div class="stat"><div class="k">Этапов</div><div class="v">9</div></div>
+      <div class="stat"><div class="k">Нейросетей</div><div class="v">4</div></div>
+      <div class="stat accent"><div class="k">В работе</div><div class="v" id="s-active">0</div></div>
+      <div class="stat"><div class="k">В очереди</div><div class="v" id="s-queue">0</div></div>
+      <div class="stat"><div class="k">Успех</div><div class="v good" id="s-succ">—</div></div>
+    </div>
+    <div class="clock"><div class="time" id="clock">--:--:--</div>
+      <div class="sys"><i></i><span id="sysmode">Всё работает</span></div></div>
+  </div>
+
+  <!-- ЖИВЫЕ ЗАДАЧИ -->
+  <div class="jobs" id="jobs">
+    <div class="lt" id="jobs-head">
+      <span class="tab on" id="tab-jobs">Задачи сейчас</span><span class="cnt" id="jobs-cnt"></span>
+      <span class="tab" id="tab-keys">Ключи и остатки</span>
+      <span class="tab" id="tab-refs">Исходники</span>
+      <span class="tog" id="jobs-tog"><span id="jobs-tog-text">свернуть</span><i>▾</i></span></div>
+    <div class="jobs-body" id="jobs-body"></div>
+    <div class="keys" id="keys-body"></div>
+    <div class="refs" id="refs-body">
+      <div class="composer">
+        <label class="attach" title="Прикрепить фото или видео">📎<input type="file" id="ref-file" accept="image/*,video/*" hidden></label>
+        <span class="fname" id="ref-fname"></span>
+        <select id="ref-cat">
+          <option value="">Без категории</option>
+          <option>Банка табака</option>
+          <option>Чаша и забивка</option>
+          <option>Угли</option>
+          <option>Мундштук</option>
+          <option>Интерьер</option>
+          <option>Другое</option>
+        </select>
+        <input type="text" id="ref-caption" placeholder="Что на материале и как должно выглядеть…">
+        <button id="ref-send">Добавить</button>
+      </div>
+      <div class="refs-hint">Фото можно лить прямо с телефона — сожмутся автоматически. Видео до 2 ГБ.</div>
+      <div class="feed" id="refs-feed"><div class="refs-empty">Пока пусто. Загрузите фото или видео продукции — генерация будет повторять именно их.</div></div>
+    </div>
+  </div>
+
+  <!-- STAGE -->
+  <div class="stage" id="stage">
+    <svg class="edges" id="edges" preserveAspectRatio="none"></svg>
+    <div class="core" id="core">
+      <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+      <div class="orbit"><i></i></div><div class="orbit o2"><i></i></div>
+      <div class="hexwrap"><svg viewBox="0 0 64 64" fill="none">
+        <defs><linearGradient id="hexg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#5af0f6"/><stop offset="1" stop-color="#0fb6c6"/></linearGradient></defs>
+        <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" stroke="url(#hexg)" stroke-width="1.6" fill="rgba(54,224,230,.07)"/>
+        <circle cx="32" cy="32" r="3.4" fill="#5af0f6"/>
+        <g stroke="url(#hexg)" stroke-width="1.3" opacity=".75">
+          <path d="M32 28.6V14M32 35.4V50M35 30.3l11 6.4M29 30.3l-11 6.4"/></g>
+        <circle cx="32" cy="14" r="1.8" fill="#36e0e6"/><circle cx="32" cy="50" r="1.8" fill="#36e0e6"/>
+        <circle cx="46" cy="36.7" r="1.8" fill="#36e0e6"/><circle cx="18" cy="36.7" r="1.8" fill="#36e0e6"/>
+      </svg></div>
+    </div>
+    <div class="core-label"><div class="l1">Координатор</div>
+      <div class="l2"><i id="coredot"></i><span id="corestate">Ждёт задачу</span></div></div>
+    <div class="legend">
+      <div class="lt">Что означают линии</div>
+      <div class="row"><span class="ln hi"></span> кто кем руководит</div>
+      <div class="row"><span class="ln flow"></span> передача работы дальше</div>
+      <div class="row"><span class="ln done"></span> этап завершён</div>
+      <div class="row"><span class="ln fb"></span> проверка и доработка</div>
+    </div>
+  </div>
+
+  <!-- INSPECTOR -->
+  <div class="inspector">
+    <h2>Подробно о помощнике · <b id="ins-mode">—</b></h2>
+    <div id="ins-body"><div class="ins-empty">Перед вами — живая схема того, как из задания менеджера получается готовый обучающий ролик.<br><br>В <b>центре</b> — координатор, он раздаёт работу. <b>Вокруг</b> — девять помощников, каждый отвечает за свой этап: один пишет сценарий, другой озвучивает, третий создаёт видео.<br><br>Нажмите на любой кружок — расскажу простыми словами, что он делает.<br><br>Сверху — полоса <b>«Задачи сейчас»</b>: что делается прямо в эту минуту, чья задача и на каком она этапе. Её можно свернуть.</div></div>
+  </div>
+
+  <!-- BOTTOM -->
+  <div class="bottom">
+    <div class="scen">
+      <span class="lab">Сценарий</span>
+      <div class="btns" id="scen-btns"></div>
+      <div class="badge-mode" id="badge-mode" style="margin-left:auto">сейчас: <b>показ</b></div>
+    </div>
+    <div>
+      <div class="timeline" id="timeline"><span class="tl-head">Ход выполнения</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- topology (наши агенты + сервисы) ----------
+const NODES=[
+ {id:"orch",core:true},
+ {id:"script",ab:"СЦР",nm:"Сценарист",c:"--violet",x:30,y:16,short:"Пишет сценарий",type:"Умный ИИ-помощник",
+   role:"Придумывает живой сценарий-сценку: продавец, клиент и наставник разыгрывают настоящую ситуацию из продаж. Это не скучная лекция, а маленький фильм, где зритель проживает момент и запоминает приём.",
+   in:"Задание от менеджера (текст или голосовое)",out:"Готовый сценарий разговора",model:"Искусственный интеллект Claude",
+   ex:"«Управляющая лаунжа: — Маржа просядет. Продавец отвечает фактом из опыта другого клиента.»"},
+ {id:"story",ab:"РАС",nm:"Раскадровка",c:"--violet",x:55,y:11,short:"Делит на сцены",type:"Умный ИИ-помощник",
+   role:"Разбивает сценарий на отдельные сцены — по одной реплике в кадре — и решает, сколько секунд должна длиться каждая, чтобы получился киноритм: где короткая реакция, а где подробный разбор.",
+   in:"Готовый сценарий",out:"Список сцен с длительностью",model:"Искусственный интеллект Claude",
+   ex:"Короткая реакция — 5 секунд. Подробный разбор от наставника — 20 секунд."},
+ {id:"editor",ab:"МНТ",nm:"Монтажёр",c:"--violet",x:80,y:24,short:"Готовит монтаж",type:"Умный ИИ-помощник",
+   role:"Готовит план монтажа: где показать подписи и заголовки, как соединять сцены, какое вступление и финальный призыв. И подсказывает голосу правильные ударения в сложных словах.",
+   in:"Сцены и сценарий",out:"План монтажа ролика",model:"Искусственный интеллект Claude",
+   ex:"Подсказывает голосу ударение: не «дОговор», а «договОр»."},
+ {id:"illus",ab:"ИЛЛ",nm:"Иллюстратор",c:"--violet",x:88,y:50,short:"Рисует фоны",type:"ИИ-художник",
+   role:"По описанию каждой сцены создаёт фоновую картинку — премиальный интерьер кальянного лаунжа, нужный свет и настроение. Людей не рисует: персонажи добавляются отдельно.",
+   in:"Описание сцен",out:"Картинки-фоны для сцен",model:"Описание придумывает ИИ Claude, картинку рисует нейросеть Higgsfield",
+   ex:"«Премиальная кальянная, тёплый янтарный свет, вечер» — и по этому описанию рисуется фон."},
+ {id:"voice",ab:"ГОЛ",nm:"Озвучка",c:"--blue",x:80,y:76,short:"Озвучивает",type:"Нейросеть-голос",
+   role:"Озвучивает реплики живым человеческим голосом. У продавца, клиента и наставника — разные голоса, чтобы разговор звучал естественно.",
+   in:"Текст реплик",out:"Звуковые дорожки",model:"Нейросеть-голос ElevenLabs",
+   ex:"Несколько реплик озвучиваются одновременно — так получается быстрее."},
+ {id:"video",ab:"ВИД",nm:"Видео",c:"--blue",x:52,y:88,short:"Создаёт видео",type:"Нейросеть-видео",
+   role:"Оживляет персонажей: лицо двигается, губы говорят точно в такт озвучке. В кадре сразу двое — продавец и клиент, как в настоящем диалоге.",
+   in:"Фон и звук",out:"Видео-сцены",model:"Нейросети Higgsfield (картинка + оживление)",
+   ex:"Лицо персонажа оживает и говорит, губы двигаются в такт речи."},
+ {id:"render",ab:"СБК",nm:"Сборка",c:"--cyan",x:24,y:80,short:"Собирает ролик",type:"Техническая сборка",
+   role:"Склеивает все сцены в единый ролик с плавными переходами, выравнивает звук и сохраняет готовое видео в высоком качестве Full HD.",
+   in:"Видео-сцены и звук",out:"Готовый ролик (видеофайл)",model:"Программа видеомонтажа (как в кино)",
+   ex:"Сцены соединяются плавно, ролик выгружается в качестве Full HD."},
+ {id:"qc",ab:"QC",nm:"Контролёр",c:"--violet",x:13,y:54,short:"Проверяет качество",type:"ИИ, который смотрит видео",
+   role:"Просматривает готовый ролик, проверяет картинку и полноту: всё ли на месте, нет ли брака. Ставит оценку и отправляет на финальное утверждение человеку.",
+   in:"Готовый ролик",out:"Оценка качества и замечания",model:"Искусственный интеллект Claude (умеет смотреть видео)",
+   ex:"Оценка 0,92 из 1 — ролик прошёл проверку, замечаний нет."},
+ {id:"arch",ab:"АРХ",nm:"Архивариус",c:"--violet",x:18,y:28,short:"Сохраняет в базу",type:"Умный ИИ-помощник",
+   role:"Когда урок принят, превращает его в карточку-пример и складывает в общую базу знаний. Так система учится на удачных роликах и делает следующие лучше.",
+   in:"Задание и сценарий урока",out:"Карточка-пример в базе знаний",model:"Искусственный интеллект Claude",
+   ex:"Удачный приём продаж сохраняется как образец для будущих уроков."},
+];
+const FLOW=["script","story","editor","illus","voice","video","render","qc","arch"];
+const SCENARIOS=[
+ {id:1,name:"Создание урока с нуля",steps:[
+   ["Шаг 1","Задача получена","КООРДИНАТОР","orch"],
+   ["Шаг 2","Пишется сценарий","СЦЕНАРИСТ","script"],
+   ["Шаг 3","Разбивка на сцены","РЕЖИССЁР","story"],
+   ["Шаг 4","Подготовка к монтажу","МОНТАЖЁР","editor"],
+   ["Шаг 5","Рисуются фоны","ХУДОЖНИК","illus"],
+   ["Шаг 6","Озвучивание","ГОЛОС","voice"],
+   ["Шаг 7","Создание видео","ВИДЕО","video"],
+   ["Шаг 8","Сборка ролика","СБОРКА","render"],
+   ["Шаг 9","Проверка качества","КОНТРОЛЬ","qc"],
+   ["Шаг 10","Сохранение в базу","АРХИВ","arch"]]},
+ {id:2,name:"Когда сценарий уже готов",steps:[
+   ["Шаг 1","Сценарий принят","КООРДИНАТОР","orch"],
+   ["Шаг 2","Разбивка на сцены","РЕЖИССЁР","story"],
+   ["Шаг 3","Подготовка к монтажу","МОНТАЖЁР","editor"],
+   ["Шаг 4","Рисуются фоны","ХУДОЖНИК","illus"],
+   ["Шаг 5","Озвучивание","ГОЛОС","voice"],
+   ["Шаг 6","Создание видео","ВИДЕО","video"],
+   ["Шаг 7","Сборка ролика","СБОРКА","render"],
+   ["Шаг 8","Проверка качества","КОНТРОЛЬ","qc"]]},
+ {id:3,name:"Только озвучка и видео",steps:[
+   ["Шаг 1","Сцены готовы","КООРДИНАТОР","orch"],
+   ["Шаг 2","Озвучивание","ГОЛОС","voice"],
+   ["Шаг 3","Создание видео","ВИДЕО","video"],
+   ["Шаг 4","Сборка ролика","СБОРКА","render"]]},
+];
+const STAGE2NODE={"Сценарий":"script","Раскадровка":"story","Фоны":"illus","Озвучка":"voice","Видео":"video","Сборка":"render","QC":"qc"};
+
+const stage=document.getElementById('stage'),edges=document.getElementById('edges'),core=document.getElementById('core');
+const elById={};
+function v(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
+
+// ---------- build nodes ----------
+NODES.filter(n=>!n.core).forEach((n,idx)=>{
+  const el=document.createElement('div');
+  el.className='node idle';el.style.left=n.x+'%';el.style.top=n.y+'%';el.style.setProperty('--c',v(n.c));
+  el.style.animationDelay=(idx*60)+'ms';
+  el.innerHTML=`<span class="bar"></span><div class="h"><span class="ab">${n.ab}</span><span class="nm">${n.nm}</span></div>
+    <div class="meta">${n.short}</div>
+    <div class="st"><i></i><span class="lbl">ожидание</span></div>`;
+  el.onclick=()=>select(n.id);
+  stage.appendChild(el);elById[n.id]=el;
+});
+function nodeCenter(id){
+  const s=stage.getBoundingClientRect();
+  if(id==="orch"){const r=core.getBoundingClientRect();return {x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};}
+  const r=elById[id].getBoundingClientRect();
+  return {x:r.left-s.left+r.width/2,y:r.top-s.top+r.height/2};
+}
+// ---------- edges ----------
+function drawEdges(){
+  const W=stage.clientWidth,H=stage.clientHeight;
+  edges.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  let defs=`<defs>
+    <filter id="glow-edge" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glow-dot" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="flowgrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${v('--cyan-d')}"/><stop offset="1" stop-color="${v('--cyan')}"/></linearGradient>
+  </defs>`;
+  let html=defs;
+  NODES.filter(n=>!n.core).forEach(n=>{
+    const a=nodeCenter("orch"),b=nodeCenter(n.id);
+    html+=`<path d="${curve(a,b)}" stroke="${v('--dim')}" stroke-width="1" fill="none" stroke-dasharray="1 7" opacity=".5"/>`;
+  });
+  for(let i=0;i<FLOW.length-1;i++){
+    const a=nodeCenter(FLOW[i]),b=nodeCenter(FLOW[i+1]);
+    const id=`f_${FLOW[i]}_${FLOW[i+1]}`;
+    html+=`<path id="${id}" d="${curve(a,b)}" stroke="${v('--ghost')}" stroke-width="1.6" fill="none" class="flowedge" data-from="${FLOW[i]}" data-to="${FLOW[i+1]}"/>`;
+  }
+  const a=nodeCenter("qc"),b=nodeCenter("orch");
+  html+=`<path d="${curve(a,b)}" stroke="${v('--gold')}" stroke-width="1.2" fill="none" stroke-dasharray="5 6" opacity=".4"/>`;
+  edges.innerHTML=html;
+}
+function curve(a,b){
+  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+  const dx=b.x-a.x,dy=b.y-a.y,k=0.16;
+  const cx=mx-dy*k,cy=my+dx*k;
+  return `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+}
+// ---------- inspector ----------
+let selected=null;
+function select(id){
+  const n=NODES.find(x=>x.id===id);if(!n||n.core)return;
+  document.querySelectorAll('.node').forEach(e=>e.classList.remove('sel'));
+  elById[id].classList.add('sel');selected=id;
+  document.getElementById('ins-mode').textContent=n.nm.toLowerCase();
+  const col=v(n.c);
+  document.getElementById('ins-body').innerHTML=`<div class="ins-card">
+    <div class="title"><span class="ab" style="color:${col};border:1px solid ${col};background:color-mix(in srgb,${col} 12%,transparent)">${n.ab}</span><span class="nm">${n.nm}</span></div>
+    <div class="role">${n.role}</div>
+    <div class="kv"><div class="k">Что это</div><div class="v">${n.type}</div></div>
+    <div class="kv"><div class="k">Что получает</div><div class="v">${n.in}</div></div>
+    <div class="kv"><div class="k">Что отдаёт</div><div class="v">${n.out}</div></div>
+    <div class="kv"><div class="k">Чем делается</div><div class="v mono">${n.model}</div></div>
+    <div class="kv"><div class="k">Пример</div><div class="v ex">${n.ex}</div></div>
+  </div>`;
+}
+// ---------- run ----------
+let curScen=SCENARIOS[0],running=false,timer=null;
+const scenBtns=document.getElementById('scen-btns');
+SCENARIOS.forEach((s,i)=>{
+  const b=document.createElement('button');b.className='sbtn'+(i===0?' on':'');
+  b.innerHTML=`<span class="n">0${s.id}</span> ${s.name}`;
+  b.onclick=()=>{if(running)return;curScen=s;[...scenBtns.children].forEach(c=>c.classList.remove('on'));b.classList.add('on');buildTimeline();resetMap();};
+  scenBtns.appendChild(b);
+});
+const timeline=document.getElementById('timeline');
+function buildTimeline(){
+  timeline.innerHTML='<span class="tl-head">Ход выполнения</span>';
+  curScen.steps.forEach(st=>{
+    const d=document.createElement('div');d.className='tstep';
+    d.innerHTML=`<div class="tt">${st[0]}</div><div class="nm">${st[1]}</div>
+      <div class="dotline"><span class="d"></span><span class="ll"></span></div>
+      <div class="ag">${st[2]}</div>`;
+    timeline.appendChild(d);
+  });
+}
+function resetMap(){
+  document.querySelectorAll('.node').forEach(e=>{e.classList.remove('done','active');e.classList.add('idle');e.querySelector('.lbl').textContent='ожидание';});
+  [...timeline.querySelectorAll('.tstep')].forEach(t=>t.classList.remove('done','active'));
+  document.querySelectorAll('.flowedge').forEach(p=>{p.setAttribute('stroke',v('--ghost'));p.setAttribute('stroke-width','1.6');p.removeAttribute('filter');});
+  core.classList.remove('busy');setCore('Ждёт задачу',v('--cyan'));
+}
+function setCore(t,col){document.getElementById('corestate').textContent=t;document.getElementById('coredot').style.background=col;document.getElementById('coredot').style.boxShadow='0 0 8px '+col;}
+function setNode(id,state,lbl){
+  if(id==="orch")return;const el=elById[id];if(!el)return;
+  el.classList.remove('idle','active','done');el.classList.add(state);
+  el.querySelector('.lbl').textContent=lbl||state;
+}
+function litEdgeTo(id,col){
+  document.querySelectorAll('.flowedge').forEach(p=>{if(p.dataset.to===id){p.setAttribute('stroke','url(#flowgrad)');p.setAttribute('stroke-width','2.6');p.setAttribute('filter','url(#glow-edge)');animateDot(p,col);}});
+}
+function animateDot(path,col){
+  const ns="http://www.w3.org/2000/svg";
+  const trail=[{r:4,o:1},{r:2.6,o:.5},{r:1.6,o:.22}].map(t=>{
+    const c=document.createElementNS(ns,"circle");c.setAttribute("r",t.r);c.setAttribute("fill",col);
+    c.setAttribute("opacity",t.o);c.setAttribute("filter","url(#glow-dot)");edges.appendChild(c);return c;});
+  const len=path.getTotalLength();let t0=null;const dur=780;
+  function step(ts){if(!t0)t0=ts;const k=Math.min(1,(ts-t0)/dur);
+    trail.forEach((c,i)=>{const kk=Math.max(0,k-i*0.06);const pt=path.getPointAtLength(len*kk);c.setAttribute("cx",pt.x);c.setAttribute("cy",pt.y);});
+    if(k<1)requestAnimationFrame(step);else trail.forEach(c=>c.remove());}
+  requestAnimationFrame(step);
+}
+function runScenario(){
+  if(running){return;}running=true;document.getElementById('badge-mode').innerHTML='сейчас: <b>идёт показ</b>';
+  document.getElementById('sysmode').textContent='Идёт работа';
+  resetMap();core.classList.add('busy');
+  const steps=curScen.steps;let i=0;const tsteps=timeline.querySelectorAll('.tstep');
+  function tick(){
+    if(i>0){const prev=steps[i-1];tsteps[i-1].classList.remove('active');tsteps[i-1].classList.add('done');
+      if(prev[3]!=="orch")setNode(prev[3],'done','готово');}
+    if(i>=steps.length){finish();return;}
+    const st=steps[i];tsteps[i].classList.add('active');
+    setCore(st[1],v('--gold'));
+    if(st[3]!=="orch"){setNode(st[3],'active','работает');litEdgeTo(st[3],v('--cyan'));select(st[3]);}
+    i++;timer=setTimeout(tick,1200);
+  }
+  tick();
+  function finish(){running=false;core.classList.remove('busy');setCore('Готово · урок собран',v('--green'));
+    document.getElementById('sysmode').textContent='Всё работает';
+    document.getElementById('badge-mode').innerHTML='сейчас: <b>показ</b>';
+    document.querySelectorAll('.flowedge').forEach(p=>{p.setAttribute('stroke',v('--green'));p.removeAttribute('filter');});}
+}
+// Кнопки показа убраны по просьбе заказчика: панель живая, «Старт» и «Сброс»
+// на ней только путали. Сам показ остался — вызывается из консоли.
+const btnStart=document.getElementById('btn-start'),btnReset=document.getElementById('btn-reset');
+if(btnStart)btnStart.onclick=runScenario;
+if(btnReset)btnReset.onclick=()=>{if(timer)clearTimeout(timer);running=false;document.getElementById('sysmode').textContent='Всё работает';resetMap();};
+
+// ---------- clock ----------
+function tickClock(){const d=new Date();document.getElementById('clock').textContent=d.toLocaleTimeString('ru-RU')+' MSK';}
+setInterval(tickClock,1000);tickClock();
+
+// ---------- live data (graceful) ----------
+let liveOn=false;
+function applyLive(d){
+  if(!d||d.error){return;}
+  liveOn=true;
+  const s=d.summary||{};
+  document.getElementById('s-active').textContent=s.in_progress||0;
+  document.getElementById('s-queue').textContent=s.queued||0;
+  // «Успех» считает сервер: доля доведённых до ролика среди завершённых, без
+  // отменённых человеком. Прежняя формула делила на последние 15 задач подряд
+  // и показывала 13% там, где завод отработал штатно.
+  const sp=(d.stats||{}).success_pct;
+  document.getElementById('s-succ').textContent=(sp==null)?'—':(sp+'%');
+  if(!running){
+    const t=(d.tasks||[]).find(x=>x.status==='in_progress');
+    if(t){
+      core.classList.add('busy');document.getElementById('badge-mode').innerHTML='сейчас: <b style="color:var(--green)">реальные данные</b>';
+      document.getElementById('sysmode').textContent='Идёт работа';
+      const active=(t.stages||[]).find(st=>st.active);
+      const doneIds=new Set();(t.stages||[]).forEach(st=>{const nid=STAGE2NODE[st.name];if(nid&&st.done)doneIds.add(nid);});
+      Object.values(STAGE2NODE).forEach(nid=>{if(doneIds.has(nid))setNode(nid,'done','готово');else setNode(nid,'idle','ожидание');});
+      if(active&&STAGE2NODE[active.name]){setNode(STAGE2NODE[active.name],'active','работает');setCore(active.name,v('--gold'));}
+    }else if(liveOn){
+      // Работы нет — карту надо погасить. Без этого схема застывала в
+      // последнем состоянии законченного ролика: «Сборка работает», хотя
+      // задач в работе ноль (поймал заказчик на живой панели).
+      core.classList.remove('busy');
+      document.getElementById('badge-mode').innerHTML='сейчас: <b style="color:var(--green)">реальные данные</b>';
+      document.getElementById('sysmode').textContent='Всё работает';
+      Object.values(STAGE2NODE).forEach(nid=>setNode(nid,'idle','ожидание'));
+      setCore('Ждёт задачу',v('--cyan'));
+      document.querySelectorAll('.flowedge').forEach(p=>{
+        p.setAttribute('stroke',v('--ghost'));p.setAttribute('stroke-width','1.6');p.removeAttribute('filter');});
+    }
+  }
+}
+const ST_LABEL={queued:'в очереди',in_progress:'идёт',script_review:'сценарий',review:'на проверке',
+  approved:'принят',published:'опубликован',rejected:'отклонён',failed:'сбой'};
+// Имена с префиксом job-: класс `run` на странице уже занят кнопками
+// запуска показа, и карточка от него получала чужую раскладку.
+const ST_CLASS={in_progress:'job-run',script_review:'job-run',queued:'',approved:'job-ok',
+  published:'job-ok',review:'job-ok',failed:'job-bad',rejected:'job-bad'};
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+// Заказчик на созвоне: «в работе: 1» ничего не говорит — надо видеть, чья это
+// задача, какой формат и на чём она сейчас стоит.
+function renderJobs(tasks){
+  lastTasks=tasks;
+  const box=document.getElementById('jobs'),body=document.getElementById('jobs-body');
+  // Только живые задачи. Отменённые и готовые здесь не нужны: заказчик
+  // отменил сценарий и увидел эту задачу на панели как текущую.
+  const rows=tasks.filter(t=>['in_progress','queued','script_review'].includes(t.status));
+  const was=box.classList.contains('on');
+  box.classList.add('on');
+  if(!was)drawEdges();          // полоса заняла место — линии схемы пересчитать
+  document.getElementById('jobs-cnt').textContent=rows.length?('· в работе '+rows.length):'';
+  if(!rows.length){body.innerHTML='<div class="hint" style="padding:2px 0 6px;color:var(--mut);font-size:11.5px">Сейчас задач в работе нет.</div>';return;}
+  body.innerHTML=rows.map(t=>{
+    // Полоса по реальной работе — снятым сценам, если они известны; по
+    // этапам — только пока сценария ещё нет.
+    const pct=t.plan_total?Math.round(t.plan_done/t.plan_total*100)
+                          :(t.stage_total?Math.round(t.stage_done/t.stage_total*100):0);
+    const stage=t.stage_current?('этап: '+esc(t.stage_current)):'';
+    const scenes=t.plan_total?(' · снято '+t.plan_done+' из '+t.plan_total):'';
+    const note=t.error?('⚠ '+esc(t.error)):esc(t.note||'');
+    return `<div class="job ${ST_CLASS[t.status]||''}${t.id===openId?' open':''}" data-id="${t.id}">
+      <div class="hd"><span class="id">#${t.id}</span><span class="nm">${esc(t.title)}</span>
+        <span class="st">${ST_LABEL[t.status]||esc(t.status)}</span></div>
+      <div class="sub">@${esc(t.author)} · ${esc(t.format_label)}${scenes}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="sub">${stage}${t.plan_total?` · снято ${t.plan_done} из ${t.plan_total}`:` · ${t.stage_done}/${t.stage_total}`}</div>
+      ${note?`<div class="note">${note}</div>`:''}
+      ${t.id===openId?detailHtml():'<div class="more"></div>'}</div>`;
+  }).join('');
+  [...body.querySelectorAll('.job')].forEach(el=>{
+    el.onclick=()=>{
+      const id=+el.dataset.id;
+      if(openId===id){openId=null;detail=null;renderJobs(lastTasks);return;}
+      openId=id;detail=null;renderJobs(lastTasks);loadDetail(id);
+    };
+  });
+}
+
+// ---------- подробности по задаче ----------
+// Заказчик: «карточку можно будет развернуть и посмотреть подробнее» — что
+// именно бот сделал и когда. Данные тянем отдельным запросом только для
+// раскрытой задачи, чтобы общий опрос оставался лёгким.
+let openId=null,detail=null,lastTasks=[];
+
+function loadDetail(id){
+  fetch('/api/task/'+id).then(r=>r.json()).then(d=>{
+    if(d&&!d.error&&d.id===openId){detail=d;renderJobs(lastTasks);}
+  }).catch(()=>{});
+}
+function hhmm(iso){const d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+function mmss(sec){if(sec==null)return '—';const m=Math.floor(sec/60),s=sec%60;return m?`${m} мин ${s} сек`:`${s} сек`;}
+function detailHtml(){
+  if(!detail)return '<div class="more"><div class="hint">Загружаю подробности…</div></div>';
+  const steps=(detail.steps||[]).map(s=>
+    `<span class="tm">${s.at?hhmm(s.at):''}</span><span class="nm">${esc(s.name)}</span><span class="dt">${esc(s.detail||'')}</span>`).join('');
+  const log=(detail.log||[]).map(l=>{
+    const t=new Date(l.t*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    return `<span class="tm">${t}</span><span class="dt" style="grid-column:2/4">${esc(l.text)}</span>`;}).join('');
+  return `<div class="more">
+    <div class="facts">
+      <span>заведена <b>${detail.created_at?hhmm(detail.created_at):'—'}</b></span>
+      <span>в работе <b>${mmss(detail.seconds)}</b></span>
+      <span>этапов пройдено <b>${detail.stage_done}/${detail.stage_total}</b></span>
+      <span>шагов записано <b>${(detail.steps||[]).length}</b></span>
+    </div>
+    ${detail.brief?`<div class="k">Задание</div><div class="brief">${esc(detail.brief)}</div>`:''}
+    ${steps?`<div class="k">Что сделано</div><div class="tl">${steps}</div>`:''}
+    ${log?`<div class="k">Ход работы</div><div class="tl">${log}</div>`:''}
+    <div class="hint">Нажмите ещё раз, чтобы свернуть.</div>
+  </div>`;
+}
+// Свернуть/развернуть — выбор держим в браузере, чтобы каждое обновление
+// страницы не открывало полосу заново.
+(function(){
+  const box=document.getElementById('jobs'),label=document.getElementById('jobs-tog-text');
+  const tJobs=document.getElementById('tab-jobs'),tKeys=document.getElementById('tab-keys'),
+        tRefs=document.getElementById('tab-refs');
+  function paint(){
+    label.textContent=box.classList.contains('closed')?'показать':'свернуть';
+    const keys=box.classList.contains('keys-on'),refs=box.classList.contains('refs-on');
+    tKeys.classList.toggle('on',keys);tRefs.classList.toggle('on',refs);
+    tJobs.classList.toggle('on',!keys&&!refs);
+  }
+  if(localStorage.getItem('kz-jobs')==='closed')box.classList.add('closed');
+  const savedTab=localStorage.getItem('kz-tab');
+  if(savedTab==='keys')box.classList.add('keys-on');
+  if(savedTab==='refs')box.classList.add('refs-on');
+  paint();
+  document.getElementById('jobs-tog').onclick=()=>{
+    box.classList.toggle('closed');
+    localStorage.setItem('kz-jobs',box.classList.contains('closed')?'closed':'open');
+    paint();drawEdges();
+  };
+  function tab(name){
+    box.classList.toggle('keys-on',name==='keys');
+    box.classList.toggle('refs-on',name==='refs');
+    box.classList.remove('closed');
+    localStorage.setItem('kz-tab',name);localStorage.setItem('kz-jobs','open');
+    paint();drawEdges();
+    if(name==='refs')loadRefs();
+  }
+  tJobs.onclick=()=>tab('jobs');tKeys.onclick=()=>tab('keys');tRefs.onclick=()=>tab('refs');
+})();
+
+// ---------- вкладка «Ключи и остатки» ----------
+// Заказчик держал три вкладки браузера — OpenRouter, Replicate, Higgsfield —
+// и сверялся руками. Теперь то же самое на панели, вместе со статистикой.
+// Под каждым ключом — раскрывающаяся мини-инструкция: для чего завод
+// использует сервис и как его оплатить. Открытое состояние живёт в
+// openGuides, а не в DOM: poll() перерисовывает блок каждые 2,5 с.
+const KEY_GUIDES={
+  "Сценарист (OpenRouter)":{
+    use:"Пишет сценарии, раскадровку и план монтажа — все текстовые задачи завода (модель Claude Sonnet 5 через OpenRouter). Один сценарий стоит примерно $0.05.",
+    pay:"openrouter.ai → Settings → Credits → Add credits, пополнение от $5. Нужна зарубежная карта. Там же включите Auto top-up — тогда сборка не встанет посреди задачи."},
+  "Кадры и видео (Higgsfield)":{
+    use:"Рисует фоны сцен и оживляет персонажей — картинки и видео для роликов. Оплата кредитами: ролик среднего размера съедает кредиты за 9 клипов.",
+    pay:"higgsfield.ai/mcp-credits → выбрать или продлить кредитный пакет. Кредиты списываются за каждую генерацию."},
+  "Липсинк (Replicate)":{
+    use:"Единый провайдер форматов «история» и «диалог»: картинки (nano-banana), видео (Kling 2.5) и липсинк губ под озвучку (sync/lipsync-2). Липсинк одной сцены — около $0.4. Выбран, потому что принимает оплату из РФ.",
+    pay:"replicate.com/account/billing → Add credit. Списания поштучные, за каждую генерацию. Баланс по API не отдаётся — сумму смотрите в кабинете; включите автопополнение, чтобы ролики не останавливались посреди сборки."}
+};
+let openGuides=new Set();
+function guideHtml(name){
+  const g=KEY_GUIDES[name];if(!g)return '';
+  const open=openGuides.has(name);
+  return `<div class="guide${open?' open':''}" data-key="${esc(name)}">
+    <div class="gbtn">Инструкция: для чего и как оплатить <i>▾</i></div>
+    <div class="gbody">
+      <div class="gh">Для чего завод это использует</div><p>${esc(g.use)}</p>
+      <div class="gh">Как оплатить</div><p>${esc(g.pay)}</p>
+    </div></div>`;
+}
+function renderKeys(balances,stats){
+  const body=document.getElementById('keys-body');
+  const cards=(balances||[]).map(b=>`
+    <div class="key ${b.ok?'':'bad'}">
+      <div class="nm"><i></i>${esc(b.name)}</div>
+      <div class="v">${esc(b.value)}</div>
+      <div class="d">${esc(b.detail)}</div>
+      ${b.extra?`<div class="x">${esc(b.extra)}</div>`:''}
+      ${b.link?`<div class="x"><a href="${esc(b.link)}" target="_blank" rel="noopener">открыть кабинет →</a></div>`:''}
+      ${guideHtml(b.name)}
+    </div>`).join('');
+  const s=stats||{};
+  const stat=`
+    <div class="key">
+      <div class="nm"><i></i>Работа завода</div>
+      <div class="v">${s.videos_ready||0} <span style="font-size:12px;font-weight:600;color:var(--mut)">готовых роликов</span></div>
+      <div class="d">за 7 дней доведено до файла ${s.success_pct==null?'—':s.success_pct+'%'} сборок${s.finished_week?` (${s.ready_week} из ${s.finished_week})`:''}</div>
+      <div class="x">задач: за сутки ${s.tasks_day||0} · за неделю ${s.tasks_week||0} · всего ${s.tasks_total||0}</div>
+      <div class="x">отменено автором: ${s.cancelled||0} · сорвалось со сбоем: ${s.failed||0}</div>
+    </div>`;
+  body.innerHTML=cards+stat;
+  body.querySelectorAll('.key .gbtn').forEach(el=>{
+    el.onclick=()=>{
+      const k=el.parentElement.dataset.key;
+      openGuides.has(k)?openGuides.delete(k):openGuides.add(k);
+      el.parentElement.classList.toggle('open');
+    };
+  });
+}
+
+// ---------- вкладка «Исходники» ----------
+// Мини-чатик с созвона 24.08: заказчик заливает фото/видео своей продукции
+// (банки, чаши, угли) и текстовые пометки — генерация учит именно их товар.
+// Лента не участвует в poll(): перерисовывать картинки каждые 2,5 с нельзя,
+// обновляем при открытии вкладки и после добавления/удаления.
+function fmtSize(n){
+  if(n<1024*1024)return Math.round(n/1024)+' КБ';
+  return (n/1024/1024).toFixed(1)+' МБ';
+}
+function refHtml(r){
+  let thumb;
+  if(r.has_file&&r.mime.startsWith('image/'))
+    thumb=`<div class="thumb"><img src="/api/refs/${r.id}/file" loading="lazy"></div>`;
+  else if(r.has_file&&r.mime.startsWith('video/'))
+    thumb=`<div class="thumb"><video src="/api/refs/${r.id}/file" muted preload="metadata"></video></div>`;
+  else if(r.has_file)
+    thumb=`<div class="thumb">📄</div>`;
+  else
+    thumb=`<div class="thumb">📝</div>`;
+  const when=r.created_at?new Date(r.created_at).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+  return `<div class="ref" data-id="${r.id}">${thumb}
+    <div class="rbody">
+      <div class="rcap">${esc(r.caption)}</div>
+      <div class="rmeta">${r.category?`<span class="rcat">${esc(r.category)}</span>`:''}<span>${when}</span>${r.size?`<span>${fmtSize(r.size)}</span>`:''}${r.has_file?`<a href="/api/refs/${r.id}/file" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:none">открыть →</a>`:''}</div>
+    </div>
+    <div class="rdel" title="Удалить">×</div></div>`;
+}
+async function loadRefs(){
+  const feed=document.getElementById('refs-feed');
+  try{
+    const d=await (await fetch('/api/refs')).json();
+    const items=d.items||[];
+    feed.innerHTML=items.length?items.map(refHtml).join(''):
+      '<div class="refs-empty">Пока пусто. Загрузите фото или видео продукции — генерация будет повторять именно их.</div>';
+    feed.querySelectorAll('.rdel').forEach(el=>{
+      el.onclick=async()=>{
+        const id=el.closest('.ref').dataset.id;
+        if(!confirm('Удалить исходник?'))return;
+        await fetch('/api/refs/'+id,{method:'DELETE'});
+        loadRefs();
+      };
+    });
+  }catch(e){/* сеть моргнула — лента останется как была */}
+}
+(function(){
+  const file=document.getElementById('ref-file'),fname=document.getElementById('ref-fname'),
+        cap=document.getElementById('ref-caption'),cat=document.getElementById('ref-cat'),
+        send=document.getElementById('ref-send');
+  file.onchange=()=>{fname.textContent=file.files[0]?file.files[0].name:'';};
+  send.onclick=async()=>{
+    const hasFile=file.files.length>0;
+    if(!hasFile&&!cap.value.trim()){cap.focus();return;}
+    send.disabled=true;send.textContent='Загружаю…';
+    try{
+      const fd=new FormData();
+      if(hasFile)fd.append('file',file.files[0]);
+      fd.append('caption',cap.value.trim());
+      fd.append('category',cat.value);
+      const r=await fetch('/api/refs',{method:'POST',body:fd});
+      if(r.ok){
+        file.value='';fname.textContent='';cap.value='';cat.value='';
+        loadRefs();
+      }else{
+        const d=await r.json().catch(()=>({}));
+        alert('Не загрузилось: '+(d.error||r.status));
+      }
+    }finally{send.disabled=false;send.textContent='Добавить';}
+  };
+  cap.addEventListener('keydown',e=>{if(e.key==='Enter')send.click();});
+})();
+
+function poll(){fetch('/api/status').then(r=>r.json()).then(d=>{
+  applyLive(d);lastTasks=(d&&d.tasks)||[];renderJobs(lastTasks);renderKeys(d&&d.balances,d&&d.stats);
+  if(openId)loadDetail(openId);        // раскрытая карточка обновляется вместе со всем
+}).catch(()=>{});}
+
+// ---------- init ----------
+buildTimeline();resetMap();drawEdges();
+window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(drawEdges,120);});
+poll();setInterval(poll,2500);
+</script>
+</body></html>

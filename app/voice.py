@@ -1,0 +1,65 @@
+"""Озвучка с проверкой: синтез, поиск брака, пересъём дубля.
+
+Раньше конвейер брал первый же дубль и отдавал его в ролик. Заказчик потом
+слушал и присылал таймкоды: «на 50-й и 51-й секунде дважды сказано „дорого“»,
+«на 41-й обрыв слова». Правка занимала час на ролик и держалась на человеке.
+
+Теперь брак ищет `app/voice_qc.py` по звуку, а текст заранее чистит
+`app/voice_text.py`. Синтез недетерминирован: тот же текст со второй попытки
+обычно звучит без сбоя, поэтому дубль просто переснимается.
+"""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+from loguru import logger
+
+from app import voice_qc
+from app.integrations import elevenlabs, whisperx
+from app.voice_text import for_speech
+
+
+async def speak(text: str, voice_id: str, *, speaker: str | None = None,
+                attempts: int = 3) -> bytes:
+    """Озвучка, проверенная на повторы и обрывы. Возвращает mp3.
+
+    Берём ЛУЧШИЙ дубль из сделанных, а не первый чистый: если чистого не
+    вышло за отведённые попытки, отдаём тот, где брака меньше — ролик всё
+    равно нужно собрать.
+    """
+    prepared = for_speech(text)
+    if prepared != text:
+        logger.info("voice: текст подготовлен к озвучке ({} → {} знаков)",
+                    len(text), len(prepared))
+
+    best: tuple[int, bytes] | None = None
+    for take in range(1, attempts + 1):
+        audio = await elevenlabs.synthesize(prepared, voice_id, speaker=speaker)
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
+            f.write(audio)
+            probe = Path(f.name)
+        try:
+            # Главная проверка: где звучит речь, а слов в расшифровке нет —
+            # это и есть запинка. Она поймала повтор «дорого» на 49.7–50.3,
+            # который заказчик услышал, а обе расшифровки «склеили».
+            heard = await whisperx.words(audio, "take.mp3")
+            holes = voice_qc.unheard_speech(str(probe), heard) if heard else []
+            # Без расшифровки (нет ключа, провайдер молчит) остаётся звуковая
+            # проверка: она грубее, зато не зависит ни от чего.
+            report = voice_qc.check(str(probe)) if not heard else voice_qc.Report()
+        finally:
+            probe.unlink(missing_ok=True)
+
+        flaws = len(holes) + len(report.repeats) + len(report.breaks)
+        if not flaws:
+            if take > 1:
+                logger.info("voice: дубль {} чистый", take)
+            return audio
+        where = ", ".join(f"{a:.1f}–{b:.1f}с" for a, b in holes) or report.human()
+        logger.warning("voice: дубль {} из {} — запинки: {}", take, attempts, where)
+        if best is None or flaws < best[0]:
+            best = (flaws, audio)
+
+    logger.warning("voice: чистого дубля не вышло, беру с наименьшим браком")
+    return best[1] if best else b""

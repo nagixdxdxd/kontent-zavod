@@ -1,0 +1,104 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kz
+      POSTGRES_PASSWORD: kz
+      POSTGRES_DB: kontent_zavod
+    ports:
+      - "127.0.0.1:5432:5432"   # localhost / SSH-tunnel only, never public
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kz -d kontent_zavod"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # no host port — only other containers reach it over the internal docker network
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "127.0.0.1:9000:9000"   # S3 API — localhost / SSH-tunnel only
+      - "127.0.0.1:9001:9001"   # console — localhost / SSH-tunnel only
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Код монтируется с хоста поверх образа: правки Доктора ложатся на диск
+      # сервера и переживают рестарт. Пересборка образа нужна только при смене
+      # зависимостей (pyproject), а её Доктору делать запрещено.
+      - ./:/app
+      # Сокет Docker — Доктор перезапускает app/worker после правки (Engine
+      # API по unix-сокету, CLI в образе не нужен).
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8090:8090"   # live read-only dashboard
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://kz:kz@postgres:5432/kontent_zavod"
+      REDIS_URL: "redis://redis:6379/0"
+      S3_ENDPOINT_URL: "http://minio:9000"
+      S3_PUBLIC_ENDPOINT_URL: "http://minio:9000"
+      REMOTION_SERVICE_URL: "http://remotion:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    command: python -m app.bot.bot
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Тот же примонтированный код, что и у app: правка Доктора подхватывается
+      # воркером обычным рестартом, без пересборки.
+      - ./:/app
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://kz:kz@postgres:5432/kontent_zavod"
+      REDIS_URL: "redis://redis:6379/0"
+      S3_ENDPOINT_URL: "http://minio:9000"
+      S3_PUBLIC_ENDPOINT_URL: "http://minio:9000"
+      REMOTION_SERVICE_URL: "http://remotion:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: python -m arq app.queue.worker.WorkerSettings
+
+  remotion:
+    build: ./remotion
+    restart: unless-stopped
+    # no host port — only the app reaches it over the internal docker network
+    environment:
+      PORT: "3001"
+      S3_PUBLIC_ENDPOINT_URL: "http://minio:9000"
+
+volumes:
+  postgres_data:
+  minio_data:

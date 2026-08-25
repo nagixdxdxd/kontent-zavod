@@ -1,0 +1,53 @@
+[project]
+name = "kontent-zavod"
+version = "0.1.0"
+description = "AI content factory — generates short training videos from Telegram tasks"
+requires-python = ">=3.11"
+dependencies = [
+    "aiogram>=3.13.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "redis>=5.2.0",
+    "arq>=0.26.3",
+    "boto3>=1.35.0",
+    "httpx[socks]>=0.27.2",
+    "openai>=1.54.0",
+    "elevenlabs>=1.13.0",
+    "fal-client>=0.5.0",
+    "loguru>=0.7.2",
+    "tenacity>=9.0.0",
+    "python-dotenv>=1.0.1",
+    # Поиск головы на кадре и надпись на банке в формате «диалог».
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.3",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.4",
+    "mypy>=1.13.0",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["tests*", "alembic*", "remotion*", "scripts*", "docs*", "notes*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

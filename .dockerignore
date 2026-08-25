@@ -1,0 +1,43 @@
+# Без этого файла build context тащил 9+ ГБ видео на сервер — сборка по SSH
+# умирала раньше, чем начинался первый слой образа (25.08).
+
+# Медиа и артефакты прогонов
+test_output/
+*.mp4
+*.webm
+*.mp3
+*.mov
+*.avi
+*.pdf
+Референсы/
+*.png
+*.jpg
+*.jpeg
+
+# Локальное окружение и кэши
+.venv/
+.git/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.browser-profile/
+.playwright-mcp/
+.obsidian-context/
+.omc/
+.claude/
+*.egg-info/
+node_modules/
+.DS_Store
+
+# Секреты и служебное: .env и так приезжает через env_file, в образе не нужен
+.env
+*.pem
+*.key
+
+# Отдельные сборки и документация, не нужные рантайму в контейнере
+remotion/
+notes/
+*.md
+!README.md

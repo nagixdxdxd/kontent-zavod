@@ -1,0 +1,46 @@
+#!/bin/sh
+# Деплой через git: репозиторий на сервере — та же живая копия
+# (receive.denyCurrentBranch=updateInstead), push обновляет файлы на месте.
+# Правки Доктора приезжают обратно через ./pull.sh — rsync-затирания больше нет.
+#
+# .env ездит отдельным rsync: секреты в git не кладём никогда.
+set -e
+cd "$(dirname "$0")" || exit 1
+
+REMOTE=server
+APP_DIR=/home/gnomeuser/kontent-zavod
+# Парольная auth на сервере; чтобы git не вис на интерактивном запросе,
+# пароль подставляет sshpass через GIT_SSH_COMMAND.
+export GIT_SSH_COMMAND="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no"
+SSH="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.98"
+
+echo ">>> .env на сервер (отдельно от git)"
+sshpass -p 'Admin12345' rsync -az -e "ssh -o StrictHostKeyChecking=no" \
+  .env "gnomeuser@213.155.9.98:$APP_DIR/.env"
+
+BEFORE=$(git ls-remote "$REMOTE" refs/heads/main | awk '{print $1}')
+echo ">>> git push $REMOTE main (было: ${BEFORE:-первый пуш})"
+if ! git push "$REMOTE" main; then
+  echo "!!! push отклонён. Похоже, Доктор коммитил на сервере — сначала ./pull.sh"
+  exit 1
+fi
+
+if [ -z "$BEFORE" ]; then
+  CHANGED="app/"
+else
+  CHANGED=$(git diff --name-only "$BEFORE"..HEAD)
+fi
+
+# Пересборка нужна при смене зависимостей/образа; при правках кода — рестарт
+# (код примонтирован с хоста, процессы его подхватят). Остальное — без рестарта,
+# чтобы не ронять идущие генерации.
+if echo "$CHANGED" | grep -qE '^(pyproject\.toml|Dockerfile|docker-compose.*\.yml)$'; then
+  echo ">>> изменилась сборка — пересобираю app и worker"
+  $SSH "cd $APP_DIR && nohup docker compose up -d --build app worker > /tmp/kz_build.log 2>&1 &"
+elif echo "$CHANGED" | grep -qE '^(app/|alembic/|docs/orchestration\.html)'; then
+  echo ">>> код изменился — рестарт app и worker"
+  $SSH "cd $APP_DIR && docker compose restart app worker"
+else
+  echo ">>> код не менялся ($CHANGED) — рестарт не нужен"
+fi
+echo "PUSH DONE"

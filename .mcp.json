@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "higgsfield": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "higgsfield-mcp"
+      ],
+      "env": {
+        "HF_API_KEY": "05901e10-9f58-4db4-b2a0-b0952bd027f8",
+        "HF_SECRET": "79f7f4296ef041a181276349d3f047cdf4531eed0b2053dc3ef03b3e6fea3bda"
+      }
+    }
+  }
+}

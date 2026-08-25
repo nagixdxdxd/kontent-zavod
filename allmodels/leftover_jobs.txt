@@ -1,0 +1,1 @@
+ERR:MiniMax API error 2013: invalid params, model Mini oseUxGlqEwdbhf7dpL6T cgvuu1EAVkJbZK3WcoJk

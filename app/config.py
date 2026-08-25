@@ -1,0 +1,397 @@
+from __future__ import annotations
+
+import sys
+
+from loguru import logger
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: str = "dev"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+asyncpg://kz:kz@localhost:5432/kontent_zavod"
+    redis_url: str = "redis://localhost:6379/0"
+
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_public_endpoint_url: str = ""  # used for presigned URLs; defaults to s3_endpoint_url if empty
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_bucket_raw: str = "kz-raw"
+    s3_bucket_renders: str = "kz-renders"
+    s3_region: str = "us-east-1"
+
+    telegram_bot_token: str = ""
+    telegram_channel_id: str = ""
+    # Отправка готовых роликов в группу. Адрес может быть задан, а отправка
+    # выключена: заказчик просил не слать в общий чат пробные прогоны, пока
+    # формат обкатывается (17.08).
+    publish_to_channel: bool = False
+    telegram_admin_ids: str = ""
+
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_model: str = "anthropic/claude-sonnet-5"
+    openrouter_referer: str = "https://github.com/kontent-zavod"
+    openrouter_title: str = "kontent-zavod"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4.1"
+
+    elevenlabs_api_key: str = ""
+    # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
+    # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
+    # APIs directly. Empty = direct connection (no proxy).
+    elevenlabs_proxy: str = ""
+    elevenlabs_voice_id: str = ""  # legacy / fallback voice
+    elevenlabs_voice_id_ambassador: str = ""
+    elevenlabs_voice_id_partner: str = ""
+    elevenlabs_voice_id_trainer: str = ""
+    heygen_api_key: str = ""
+    heygen_avatar_id: str = ""  # legacy / fallback avatar (личный аватар амбассадора)
+    heygen_avatar_id_ambassador: str = ""
+    heygen_avatar_id_partner: str = ""
+    heygen_avatar_id_trainer: str = ""
+    heygen_voice_id: str = "56998e7e43994a83841da3cb3f7c286b"
+    # Concurrency limits for fan-out generation. HeyGen typically caps at
+    # 2–5 parallel renders per account tier; ElevenLabs allows more.
+    heygen_concurrency: int = 5
+    kling_concurrency: int = 3       # fal Kling i2v throughput, conservative
+    elevenlabs_concurrency: int = 4  # ElevenLabs Starter plan caps at 5 concurrent
+    illustrator_concurrency: int = 6
+
+    def voice_for(self, speaker: str) -> str:
+        """Pick an ElevenLabs voice id by speaker role, with fallback."""
+        mapping = {
+            "ambassador": self.elevenlabs_voice_id_ambassador,
+            "partner": self.elevenlabs_voice_id_partner,
+            "trainer": self.elevenlabs_voice_id_trainer,
+        }
+        return mapping.get(speaker) or self.elevenlabs_voice_id
+
+    def avatar_for(self, speaker: str) -> str:
+        """Pick a HeyGen avatar id by speaker role, with fallback."""
+        mapping = {
+            "ambassador": self.heygen_avatar_id_ambassador,
+            "partner": self.heygen_avatar_id_partner,
+            "trainer": self.heygen_avatar_id_trainer,
+        }
+        return mapping.get(speaker) or self.heygen_avatar_id
+
+    # --- AI-монтажёр: сборка ролика из отснятого исходника ---
+    # Транскрибация с пословными таймкодами (нужна для резов и субтитров).
+    whisper_model: str = "whisper-1"
+    # Скилл Watch: шаг раскадровки исходника скринами, сек.
+    montage_watch_interval_sec: int = 10
+    # Порог тишины для вырезания пауз.
+    montage_silence_db: int = -32
+    montage_min_silence_sec: float = 0.45
+    # Подушка вокруг оставляемого фрагмента, чтобы не рубить слова. 0.10 на
+    # живой речи обрезало окончания на быстром темпе — поднято по факту.
+    montage_keep_pad_sec: float = 0.18
+    # Ускорение готового монтажа (лайфхак удержания).
+    montage_speed: float = 1.15
+    # Отбор дублей: выбрасывать фальстарты, повторы и реплики съёмочной группе.
+    montage_take_selection: bool = True
+    montage_stylekit: str = "wto"
+    montage_stylekits_dir: str = "stylekits"
+    # Стоковые биролы. Без ключей блок биролов просто пропускается.
+    pexels_api_key: str = ""
+    pixabay_api_key: str = ""
+    montage_max_broll: int = 6
+
+    # --- Говорящая голова: ElevenLabs + липсинк Higgsfield по портрету ---
+    # Цепочка, которой собран wto_history.mp4. Включается PIPELINE_MODE=talkinghead.
+    talkinghead_portrait: str = "assets/portrait_ambassador.jpg"
+    talkinghead_speaker: str = "ambassador"
+    talkinghead_prompt: str = (
+        "A confident bearded man in a black shirt speaks calmly to camera in a premium "
+        "tobacco lounge. Natural head movement, steady eye contact, no gestures."
+    )
+    # Очередь Higgsfield бывает длиннее самой генерации — 10 минут не хватает.
+    talkinghead_poll_timeout_sec: float = 2700.0
+
+    remotion_service_url: str = "http://localhost:3001"
+    # Ссылка на тест во внешней платформе (MOTIVITY). Пока пусто — тест живёт в
+    # самом боте, ссылка ведёт туда. Заполнить, когда платформу подключат: тогда
+    # в подписи будет её адрес, а не бот. Домен-заглушку сюда не писать: адрес
+    # `https://motivity.example/test/` уходил в группу мёртвым, `.example`
+    # зарезервирован стандартом и не существует.
+    lms_test_link_base: str = ""
+    # Имя бота для ссылки-приглашения под роликом. Пусто — спросим у Телеграма
+    # сами при первой отправке и запомним.
+    telegram_bot_username: str = ""
+    # Тест к уроку: сколько вопросов и сколько процентов верных нужно для зачёта.
+    # Пять вопросов и 70% дают порог 4/5: три из пяти набираются угадыванием.
+    quiz_questions: int = 5
+    quiz_pass_percent: int = 70
+    # Кому доступна команда /results — успеваемость сотрудников по тестам.
+    # Список закрытый и НЕ совпадает с администраторами бота: снимать ролики и
+    # смотреть, кто как сдал, — разные права. Имена без «собачки», через запятую.
+    results_viewers: str = "WTO_EXTRACT,NikaNika011,WTOX_CIGARHOOKAH,nagixdxd"
+
+    # Live read-only dashboard served from the bot process. Empty token = open.
+    dashboard_port: int = 8090
+    dashboard_token: str = ""
+
+    # Вкладка «Доктор»: чат с агентом-диагностом (OpenRouter, инструменты только
+    # на чтение). Токен отдельный от панели: эндпоинт читает код проекта и
+    # ошибки задач, это чувствительнее, чем просмотр статусов. Пустой — тогда
+    # действует dashboard_token.
+    doctor_token: str = ""
+    # Модель OpenRouter для диагноста. Пустая — берётся openrouter_model (нужна
+    # модель с vision и tool calling, например anthropic/claude-sonnet-5).
+    doctor_model: str = ""
+    # True — доктор чинит прямо на сервере (apply_fix → тесты → перезапуск,
+    # git-снапшот с откатом). False — только диагностика и патч текстом.
+    doctor_allow_write: bool = True
+
+    # Video pipeline selector: "twoshot" = Higgsfield two-shot dialogue (no
+    # avatars), "avatar" = legacy Kling/Remotion talking-head lesson.
+    pipeline_mode: str = "twoshot"
+    # Hard cap on dialogue turns in the two-shot pipeline (safety net so the LLM
+    # can't blow up cost/length). 7 = room for a complete short-turn dialogue
+    # (each reply ≤~13s = one Speak call, no chunking) through to the closing step.
+    twoshot_max_turns: int = 7
+    # Two-shot layout: "rev_shot" = single speaker per frame + cross-dissolve on
+    # speaker change (shot-reverse-shot); "two_shot" = both in one locked frame.
+    twoshot_layout: str = "rev_shot"
+
+    # Image generation — Higgsfield Cloud OR fal.ai. Provider auto-selected
+    # by which key is set; if both are set, ``illustrator_provider`` wins.
+    illustrator_provider: str = ""  # "fal" | "higgsfield" | "" (auto)
+
+    # Higgsfield (Pro/Studio tiers only — Starter has no API).
+    # Format: "{uuid}:{hex64}" combined into single env var.
+    higgsfield_api_key: str = ""
+    higgsfield_secret: str = ""
+    higgsfield_base_url: str = "https://platform.higgsfield.ai"
+
+    # Doitong — ходим не по API (он куцый), а живой сессией браузера по их
+    # внутреннему GraphQL. Профиль Chrome хранит логин между запусками.
+    doitong_base_url: str = "https://doitong.com"
+    doitong_profile_dir: str = ".browser-profile/doitong"
+    higgsfield_image_model: str = "bytedance/seedream/v4/text-to-image"
+
+    # fal.ai (pay-as-you-go, no subscription required).
+    fal_api_key: str = ""
+    fal_image_model: str = "fal-ai/flux-pro/v1.1"
+
+    # --- Replicate: единый провайдер для форматов «история» и «диалог» ---
+    replicate_api_token: str = ""
+    replicate_image_model: str = "google/nano-banana-pro"
+    # Запасная картиночная модель. Nano Banana Pro регулярно уходит в
+    # «Service is currently unavailable due to high demand» и держит перегрузку
+    # минутами: без запасной один кадр роняет всю сборку.
+    replicate_image_fallback: str = "google/nano-banana"
+    replicate_video_model: str = "kwaivgi/kling-v2.5-turbo-pro"
+    # Липсинк. Модель выбрана замером, а не описанием: sync/lipsync-2 на нашем
+    # кадре в три четверти рот почти не двигает (0.12 против 0.26 у latentsync
+    # на одном и том же опыте со статичной картинкой). Модели сообщества
+    # запускаются по версии — отсюда двоеточие в имени.
+    replicate_lipsync_model: str = (
+        "bytedance/latentsync:637ce1919f807ca20da3a448ddc2743535d2853649574cd52a933120e9b9e293")
+    lipsync_guidance: float = 2.0
+    # Сколько раз перезапрашивать при перегрузке провайдера, паузы растут.
+    replicate_attempts: int = 5
+    # Очередь провайдера бывает длиннее самой генерации.
+    replicate_poll_timeout_sec: float = 1800.0
+    replicate_negative_prompt: str = (
+        "cartoon, anime, 3d render, cgi, illustration, plastic skin, waxy face, "
+        "morphing, warping, distorted face, extra fingers, text, watermark, logo, "
+        "signage, lettering, camera pan, zoom, cut, scene change"
+    )
+
+    # --- Higgsfield через MCP: полный каталог моделей на подписку ---
+    # Кто рисует и оживляет: "higgsfield" — подписка, "replicate" — поштучно.
+    # При отказе основного провайдера конвейер сам уходит на запасного.
+    # Кто рисует и оживляет. Higgsfield основной: клипы идут по подписке,
+    # Replicate остаётся поштучным запасным и держит липсинк, которого у
+    # Higgsfield нет вовсе (просьба заказчика 16.08).
+    media_provider: str = "higgsfield"
+    media_fallback: bool = True
+    # Токен device flow. Лежит в примонтированном каталоге, чтобы переживать
+    # пересборку образа; права 600 ставит сам код.
+    higgsfield_token_file: str = "test_output/.hf_tokens.json"
+    # Имена моделей в MCP отличаются от старого REST-поля higgsfield_image_model
+    # (то — Seedream для Soul), поэтому свои ключи, без пересечений.
+    higgsfield_mcp_image_model: str = "nano_banana_pro"
+    # Kling 3.0: та же модель, на которой сняты утверждённые ролики, но теперь
+    # по подписке, а не поштучно. В обычном каталоге MCP её не видно —
+    # находится только поиском по названию (проверено 16.08).
+    higgsfield_mcp_video_model: str = "kling3_0"
+    # Модель, которая сама говорит нашим голосом (вход audio_references).
+    # У Kling такого входа нет вовсе — только кадры.
+    higgsfield_speech_model: str = "seedance_2_0"
+    # Разрешение говорящей модели. Режима «pro» у неё нет: только std (высшее
+    # качество) и fast (дешевле и хуже) — рычаг качества здесь именно этот.
+    # `4k` она принимает; ролик всё равно 1080p, но кадр в цепочку уходит чище,
+    # а значит потери не копятся от сцены к сцене.
+    higgsfield_speech_resolution: str = "1080p"
+    # Режим говорящей модели: `std` — качество, `fast` — дешевле и максимум 720p.
+    # У `seedance_2_0_mini` ручки режима нет вовсе, поле просто не отправляется.
+    higgsfield_speech_mode: str = "std"
+    # Режим съёмки. Замер на одном кадре: std даёт резкость 57 (это уровень
+    # 400p при честном 1080p в файле) и не списывает кредитов, pro — 107 при
+    # мастер-кадре 127, то есть почти исходная детализация, по 17 кредитов за
+    # клип. Заказчик выбрал pro: «портится качество» было именно про это.
+    higgsfield_video_mode: str = "pro"
+    higgsfield_poll_timeout_sec: float = 1800.0
+    # Замерено: 10 секунд у cinematic_studio_video_v2 в обычном режиме стоят
+    # 10 кредитов, у cinematic_studio_3_0 в 1080p — 100. По этой цифре конвейер
+    # считает смету ПЕРЕД стартом и не начинает то, что не сможет доделать.
+    # Смета перед стартом. Цифры взяты из журнала списаний, а не из головы:
+    #   · «история» — kling3_0 в режиме pro на 10 секунд стоит 17.5, кадр
+    #     nano_banana_pro — 2, итого около 20 за план;
+    #   · «диалог» — seedance берёт РОВНО 9 кредитов за секунду готового видео.
+    # Прежняя общая оценка «12 за клип» занижала диалог вшестеро, и задача
+    # падала посреди съёмки уже после оплаты половины сцен.
+    story_credits_per_shot: float = 20.0
+    dialog_credits_per_second: float = 9.0
+    # На скольких кредитах у провайдера срабатывает автопополнение и насколько
+    # близко к этой границе имеет смысл дожать баланс. Между «на съёмку не
+    # хватает» и «ещё не пора пополнять» есть щель, и задача в ней встаёт
+    # намертво: 104 кредита при нужных 200 — снимать нельзя, пополнение молчит,
+    # человек ничего не может сделать (задача #42 от 20.08).
+    # ВЫКЛЮЧЕНО по умолчанию (ноль). Проверка 20.08 показала, что автопополнения у
+    # нас нет: в журнале списаний все пополнения — разовые «Credit Package»,
+    # купленные руками. Дожатый до 99 баланс так и остался 99, а четыре кредита
+    # сгорели впустую. Включать, только когда автопополнение реально настроено —
+    # тогда сюда ставится ЕГО порог.
+    credits_autofill_at: float = 0.0
+    credits_autofill_nudge_gap: float = 25.0
+    credits_autofill_wait_sec: int = 180
+    higgsfield_clip_credits: int = 12
+    # Сколько генераций держим одновременно НА ВЕСЬ ВОРКЕР. Подписка Higgsfield
+    # Plus разрешает 6 видео и 8 картинок разом; берём с запасом в одну, чтобы
+    # ручные прогоны через scripts/gen.py не выбивали задачи из бота.
+    media_parallel_videos: int = 5
+    media_parallel_images: int = 6
+
+    # Показывать сценарий автору и ждать «снимаем» перед съёмкой. Пауза здесь
+    # дешевле, чем полчаса генерации и деньги на ролик не про то (просьба
+    # заказчика на созвоне 14.08). False — снимать сразу, как раньше.
+    script_review: bool = True
+    # Спрашивать уточнения, если задание беспредметное. False — писать сразу.
+    clarify_questions: bool = True
+
+    # --- Формат «история»: эстетичная картинка + закадровый голос ---
+    # Голос диктора: у Higgsfield/Replicate пресетные голоса, утверждённый
+    # живёт только в аккаунте ElevenLabs, поэтому озвучка идёт напрямую.
+    # 25.08: клонирован из ролика заказчика Wotx_1.1 «Награды и ключевые
+    # клиенты» (был Artem 0BcDz9UPwL3MpsnTeUlO — остался в аккаунте ElevenLabs).
+    story_voice_id: str = "SjKr3rck4IUb2jrMQdC8"
+    # Kling берёт 5 или 10 секунд; 10 — потолок одного плана.
+    story_shot_max_sec: float = 10.0
+    story_shot_min_sec: float = 2.5
+    story_max_shots: int = 12
+    # Затемнение на входе и выходе ролика.
+    story_fade_in_sec: float = 0.6
+    story_fade_out_sec: float = 1.2
+
+    # --- Формат «диалог»: общий план на двоих + липсинк по голове говорящего ---
+    # Вклеивать только рот, а не всю голову: липсинк меняет нижнюю треть лица,
+    # а рамка вокруг головы читалась в кадре прямоугольником («квадраты»).
+    # Герой говорит сам, без кропа головы и вклейки: модель получает нашу
+    # озвучку и ведёт губы под неё. Замер: синхрон 0.42 против 0.38 у связки
+    # с липсинком, и целый класс дефектов (квадраты, двоение, промах рамки)
+    # становится невозможен. Дороже: 72 кредита за клип против 17.
+    dialog_native_speech: bool = True
+    dialog_mouth_only: bool = True
+    # Заморозка рта молчащему ОТКЛЮЧЕНА. Замер она улучшала (8 попаданий из 8
+    # против 7, отрыв говорящего вдвое больше), но картинку ломала: кусок рта
+    # берётся из первого кадра, а голова за реплику поворачивается — на лице
+    # проступает второй рот и подбородок. Включать только вместе со слежением
+    # за головой по кадрам.
+    dialog_freeze_listener: bool = False
+    # Снимать ли каждую сцену со стоп-кадра предыдущей. ВЫКЛЮЧЕНО: цепочка
+    # копит уход. Замер по усреднённым кадрам трёх сцен — камера сама подъезжает
+    # и фон разгорается: угол цвета 153.6° → 146.3° → 141.5°, лампы на фоне
+    # светлеют, герои становятся крупнее, хотя среднее по кадру стоит на месте.
+    # Заказчик видел это как «палитра меняется с каждой сценой», и никакой
+    # цветокоррекцией это не лечится — на восьми сценах уезжает далеко.
+    # Ценой того, что позы на склейках возвращаются к исходным, каждая сцена
+    # стартует с общего мастер-кадра, и накапливаться нечему.
+    dialog_chain_scenes: bool = False
+    dialog_max_turns: int = 8
+    # Молчащему герою прогоняем свой липсинк с дорожкой тишины. Промтом рот не
+    # держится: дубли через раз давали говорящего слушателя. Удваивает цену
+    # липсинка, зато снимает лотерею.
+    dialog_mute_listener: bool = True
+    # Финальная обработка: генеративная картинка приходит перешарпленной — по
+    # краям волос и плеч стоит ореол, кожа хрустит. Отрицательный unsharp с
+    # МЕЛКИМ радиусом снимает ореол, не разваливая кадр в кашу (большой радиус
+    # даёт муть); кривая приглушает пересветы, зерно убирает пластик.
+    # Замер на эталоне: резкость 335 → 162. Пустая строка = не обрабатывать.
+    # Вторая болезнь кадра — ТЕМНОТА: генеративный лаундж приходит мутным, до
+    # трети кадра проваливается в черноту, лица не читаются, глаз напрягается.
+    # Лечится подъёмом теней и средних кривой, но НЕ подъёмом яркости целиком:
+    # от него чернота становится серой и настроение уходит в молоко.
+    # Замер: провал в черноту 28% → 10%, медиана яркости 32 → 47.
+    dialog_grade: str = (
+        "unsharp=3:3:-1.3:3:3:0,"
+        "curves=all='0/0.045 0.25/0.34 0.5/0.60 1/1',"
+        "eq=saturation=1.06,"
+        "noise=alls=3:allf=t+u"
+    )
+
+    # Visual style baked into every prompt — keeps frames cohesive across scenes.
+    illustrator_style_anchor: str = (
+        "cinematic photography, shallow depth of field, warm tungsten lighting, "
+        "premium interior, photorealistic, 16:9 wide composition"
+    )
+
+    @property
+    def active_illustrator(self) -> str:
+        """Returns 'fal', 'higgsfield', or '' if no provider is usable."""
+        if self.illustrator_provider in ("fal", "higgsfield"):
+            return self.illustrator_provider
+        if self.fal_api_key:
+            return "fal"
+        if self.higgsfield_api_key:
+            return "higgsfield"
+        return ""
+
+    @property
+    def has_illustrator(self) -> bool:
+        return bool(self.active_illustrator)
+
+    @property
+    def admin_ids(self) -> list[int]:
+        if not self.telegram_admin_ids:
+            return []
+        return [int(x.strip()) for x in self.telegram_admin_ids.split(",") if x.strip()]
+
+    @property
+    def results_allowed(self) -> set[str]:
+        """Кому видны результаты тестов — по именам, в нижнем регистре.
+
+        Телеграм не различает регистр в именах, а люди пишут их как попало,
+        поэтому сравниваем приведёнными к нижнему и без «собачки».
+        """
+        raw = self.results_viewers.replace(";", ",").replace(" ", ",")
+        return {p.strip().lstrip("@").lower() for p in raw.split(",") if p.strip()}
+
+    def may_see_results(self, username: str | None) -> bool:
+        """Право смотреть чужие результаты. Без имени в Телеграме — нельзя.
+
+        Список закрытый: заказчик назвал четверых, у остальных команды быть не
+        должно. Права администратора здесь НЕ действуют — доступ к успеваемости
+        сотрудников и доступ к съёмке роликов это разные вещи.
+        """
+        allowed = self.results_allowed
+        if not allowed:
+            return False
+        return bool(username) and username.lstrip("@").lower() in allowed
+
+
+settings = Settings()
+
+logger.remove()
+logger.add(
+    sys.stderr,
+    level=settings.log_level,
+    format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{line}</cyan> — <level>{message}</level>",
+    colorize=True,
+)

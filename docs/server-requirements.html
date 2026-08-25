@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Контент-завод — параметры сервера</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 18mm 16mm;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 10.5pt; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", "Segoe UI", "Inter", sans-serif;
+    color: #1a1a1a;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 {
+    font-size: 22pt;
+    margin: 0 0 4pt 0;
+    color: #0b1f3a;
+    letter-spacing: -0.01em;
+  }
+  h1 + .subtitle {
+    color: #5a6573;
+    font-size: 10pt;
+    margin-bottom: 18pt;
+    border-bottom: 2px solid #0b1f3a;
+    padding-bottom: 10pt;
+  }
+  h2 {
+    font-size: 13pt;
+    color: #0b1f3a;
+    margin: 18pt 0 6pt 0;
+    padding-left: 8pt;
+    border-left: 3px solid #2563eb;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 11pt;
+    color: #0b1f3a;
+    margin: 12pt 0 4pt 0;
+    page-break-after: avoid;
+  }
+  p { margin: 4pt 0; }
+  ul, ol { margin: 4pt 0 8pt 0; padding-left: 20pt; }
+  li { margin: 2pt 0; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 6pt 0 10pt 0;
+    font-size: 9.5pt;
+    page-break-inside: avoid;
+  }
+  th, td {
+    border: 1px solid #d8dde5;
+    padding: 5pt 8pt;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #f2f5fa;
+    color: #0b1f3a;
+    font-weight: 600;
+  }
+  tr:nth-child(even) td { background: #fafbfc; }
+  code, kbd {
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    background: #f2f4f7;
+    border: 1px solid #e3e7ed;
+    padding: 0.5pt 4pt;
+    border-radius: 3pt;
+    font-size: 9pt;
+  }
+  pre {
+    background: #0b1f3a;
+    color: #e7eef9;
+    padding: 10pt 12pt;
+    border-radius: 4pt;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    font-size: 8.5pt;
+    line-height: 1.45;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  .callout {
+    background: #f2f7ff;
+    border-left: 3px solid #2563eb;
+    padding: 8pt 12pt;
+    margin: 8pt 0;
+    border-radius: 0 4pt 4pt 0;
+    font-size: 10pt;
+  }
+  .callout-warn {
+    background: #fff8e6;
+    border-left-color: #d99500;
+  }
+  .callout-ok {
+    background: #ecfdf3;
+    border-left-color: #12b76a;
+  }
+  .meta {
+    display: flex;
+    gap: 20pt;
+    color: #5a6573;
+    font-size: 9pt;
+    margin-bottom: 4pt;
+  }
+  .pill {
+    display: inline-block;
+    background: #0b1f3a;
+    color: white;
+    padding: 1pt 8pt;
+    border-radius: 10pt;
+    font-size: 8pt;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .grid-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10pt;
+  }
+  .grid-two table { margin: 0; }
+  hr {
+    border: none;
+    border-top: 1px solid #d8dde5;
+    margin: 16pt 0;
+  }
+  .question {
+    background: #f7f9fc;
+    border-radius: 4pt;
+    padding: 4pt 10pt;
+    margin-top: 14pt;
+    font-weight: 600;
+    color: #0b1f3a;
+    page-break-after: avoid;
+  }
+  .topology {
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    font-size: 7.5pt;
+    line-height: 1.35;
+    white-space: pre;
+    background: #0b1f3a;
+    color: #e7eef9;
+    padding: 12pt;
+    border-radius: 4pt;
+    page-break-inside: avoid;
+  }
+  footer {
+    margin-top: 24pt;
+    padding-top: 10pt;
+    border-top: 1px solid #d8dde5;
+    color: #5a6573;
+    font-size: 8.5pt;
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+
+<h1>Контент-завод — параметры сервера</h1>
+<div class="subtitle">
+  <div class="meta">
+    <span><span class="pill">PROJECT</span> kontent-zavod (WTO)</span>
+    <span><span class="pill">DATE</span> 2026-05-15</span>
+    <span><span class="pill">STAGE</span> Неделя 1 — каркас end-to-end готов</span>
+  </div>
+</div>
+
+<div class="question">1. Что именно уже сделано по контент-заводу?</div>
+<p>Каркас end-to-end (неделя 1 дорожной карты), по структуре <code>app/</code>:</p>
+<ul>
+  <li><b>Telegram-бот</b> (<code>app/bot/</code>, aiogram 3) — команды <code>/new</code>, <code>/draft</code>, <code>/queue</code>, <code>/status</code>, <code>/archive</code>; кнопки «Принять / Доработать / Отклонить».</li>
+  <li><b>Очередь задач</b> на ARQ + Redis (<code>app/queue/worker.py</code>, <code>tasks.py</code>).</li>
+  <li><b>Конвейер агентов</b>: scriptwriter, storyboard, editor, qc, archivist (<code>app/agents/</code>).</li>
+  <li><b>Интеграции (Python-клиенты)</b>: ElevenLabs, HeyGen (stub → <code>v2/video/generate</code>), Whisper, ffprobe, Remotion HTTP (<code>app/integrations/</code>).</li>
+  <li><b>Remotion-сервис</b> (Node 20 + TypeScript, Express на :3001) — каталог <code>remotion/</code>.</li>
+  <li><b>Хранилище</b>: PostgreSQL (SQLAlchemy + Alembic), MinIO (бакеты <code>kz-raw</code>, <code>kz-renders</code>), <code>app/storage/</code>.</li>
+  <li><b>Публикация</b> в приватный Telegram-канал (<code>app/publish/telegram_channel.py</code>).</li>
+  <li><b>База знаний WTO</b>: 11 уроков + продуктовый бриф в <code>notes/sales-knowledge-base/*.md</code>.</li>
+  <li><b>Docker Compose</b>: 5 сервисов (postgres / redis / minio / app / worker / remotion), <code>Makefile</code>, <code>scripts/bootstrap.sh</code>, <code>scripts/seed_test_task.py</code> — smoke-прогон работает.</li>
+</ul>
+<div class="callout callout-warn"><b>Ещё не сделано:</b> реальный вызов HeyGen (stub), Higgsfield-интеграция (план в памяти, не код), B-roll, MOTIVITY, обучение оператора-приёмщика.</div>
+
+<div class="question">2. На каком стеке работает</div>
+<table>
+<tr><th>Слой</th><th>Технологии</th></tr>
+<tr><td>Backend</td><td>Python 3.11, aiogram 3 (Telegram), SQLAlchemy 2 (asyncpg), Alembic, ARQ, boto3, httpx, pydantic 2, loguru</td></tr>
+<tr><td>Render</td><td>Node.js 20 + TypeScript + Remotion 4 (<code>@remotion/bundler</code>, <code>@remotion/renderer</code>), express</td></tr>
+<tr><td>Инфра</td><td>PostgreSQL 16, Redis 7, MinIO (S3-совместимое), ffmpeg</td></tr>
+<tr><td>LLM-маршрут</td><td>OpenRouter → <code>anthropic/claude-sonnet-4.5</code>; резерв OpenAI <code>gpt-4.1</code></td></tr>
+</table>
+
+<div class="question">3. Что локально, а что через внешние API</div>
+<div class="grid-two">
+<table>
+<tr><th>Локально (на сервере)</th></tr>
+<tr><td>PostgreSQL 16</td></tr>
+<tr><td>Redis 7</td></tr>
+<tr><td>MinIO (или прод-S3 вместо неё)</td></tr>
+<tr><td>Python-приложение (бот + ARQ-воркер)</td></tr>
+<tr><td>Remotion render-сервис (Node)</td></tr>
+<tr><td>ffmpeg / ffprobe</td></tr>
+</table>
+<table>
+<tr><th>Внешние API</th></tr>
+<tr><td>OpenRouter (Claude / GPT)</td></tr>
+<tr><td>ElevenLabs (TTS)</td></tr>
+<tr><td>HeyGen (аватар + lip-sync)</td></tr>
+<tr><td>Higgsfield (text→image→video, <code>dop-turbo</code>)</td></tr>
+<tr><td>Runway / Kling / Sora (B-roll, опционально)</td></tr>
+<tr><td>Whisper API, Telegram Bot API</td></tr>
+</table>
+</div>
+<p>Вся «тяжёлая» нейронка — наружу. На сервере крутится только оркестрация и монтаж.</p>
+
+<div class="question">4. Нужен ли Docker</div>
+<p><b>Да.</b> Уже всё в Compose. 5 сервисов с зависимостями (postgres healthcheck → app/worker/remotion) и боль с локальной установкой Remotion + ffmpeg + asyncpg на голой машине больше, чем выгода. Запуск одной командой: <code>make up</code>.</p>
+
+<div class="question">5–6. Нужна ли GPU и сколько VRAM</div>
+<div class="callout callout-ok"><b>GPU не нужна на старте.</b> Всё видео-генерирующее (HeyGen / Higgsfield / Runway / Kling / Sora) — облако. Remotion рендерит композицию (картинки + lip-sync mp4 + аудио + титры) на CPU + ffmpeg.</div>
+<p>GPU имеет смысл, только если позже захотим локальный Stable Diffusion для превью/постеров или локальный Whisper-large. Тогда <b>24 GB VRAM хватит</b> (SDXL + Whisper-large-v3 влезают). <b>48 GB — избыточно</b> для текущего scope.</p>
+
+<div class="question">7. Сколько RAM нужно</div>
+<table>
+<tr><th>Уровень</th><th>RAM</th><th>Что обеспечивает</th></tr>
+<tr><td>Минимум</td><td>16 GB</td><td>postgres + redis + minio + python-воркер + node/remotion + ffmpeg одновременно — но впритык</td></tr>
+<tr><td><b>Рекомендую</b></td><td><b>32 GB</b></td><td>Remotion на длинных композициях 6–10 мин ест 4–8 GB на рендер + параллельные задачи в очереди</td></tr>
+</table>
+
+<div class="question">8. Сколько CPU / vCPU</div>
+<table>
+<tr><th>Уровень</th><th>vCPU</th><th>Особенности</th></tr>
+<tr><td>Минимум</td><td>4 vCPU</td><td>Один ролик параллельно, остальное в очереди</td></tr>
+<tr><td><b>Рекомендую</b></td><td><b>8 vCPU</b></td><td>3+ ролика/день стабильно. Современные Xeon/EPYC/Ryzen с AVX2 (желательно AVX-512)</td></tr>
+</table>
+
+<div class="question">9. Сколько диска</div>
+<table>
+<tr><th>Назначение</th><th>Объём</th></tr>
+<tr><td>ОС + Docker-образы + node_modules + venv</td><td>40–60 GB</td></tr>
+<tr><td>PostgreSQL (метаданные, очередь, архив текста — горизонт год)</td><td>20 GB</td></tr>
+<tr><td>MinIO «горячий» кэш (исходники + сцены + рендеры за ~30 дней)</td><td>150–200 GB</td></tr>
+<tr><td>Холодный архив (готовые mp4 за всё время)</td><td>выносить во внешний S3</td></tr>
+<tr><th>ИТОГО на старте</th><th>NVMe SSD 250 GB (желательно 500 GB)</th></tr>
+</table>
+
+<div class="question">10. Какие сервисы / API используются</div>
+<p><b>Внешние ключи в <code>.env</code>:</b></p>
+<ul>
+  <li><code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHANNEL_ID</code>, <code>TELEGRAM_ADMIN_IDS</code></li>
+  <li><code>OPENROUTER_API_KEY</code> (<code>anthropic/claude-sonnet-4.5</code>), <code>OPENAI_API_KEY</code> (резерв)</li>
+  <li><code>ELEVENLABS_API_KEY</code> + <code>ELEVENLABS_VOICE_ID_*</code> (3 спикера: ambassador / partner / trainer)</li>
+  <li><code>HEYGEN_API_KEY</code> (формат <code>sk_V2_hgu_*</code>) + <code>HEYGEN_AVATAR_ID_*</code> (3 спикера; личный talking_photo = <code>ffbc73e71066416fb71c8c78c23e391b</code>)</li>
+  <li><code>HIGGSFIELD_API_KEY</code> (формат <code>{uuid}:{hex64}</code>)</li>
+  <li>S3 — на проде заменить MinIO на Yandex Object Storage / Cloudflare R2 / Selectel S3</li>
+</ul>
+<p><b>Локальные сервисы:</b> postgres, redis, minio, remotion-render-service.</p>
+
+<div class="question">11. Какие порты должны быть открыты</div>
+<table>
+<tr><th>Порт</th><th>Назначение</th><th>Доступ</th></tr>
+<tr><td>22/tcp</td><td>SSH</td><td>Только по ключу, желательно whitelist по IP</td></tr>
+<tr><td>443/tcp</td><td>HTTPS на reverse proxy (caddy / traefik / nginx)</td><td>Публичный, для будущего Telegram webhook</td></tr>
+<tr><td>5432, 6379, 9000, 9001, 3001</td><td>postgres, redis, minio S3, minio console, remotion</td><td><b>Только внутри Docker network</b>, наружу НЕ выпускать</td></tr>
+</table>
+<p>Telegram-бот на старте — <b>long polling</b>, входящие порты не нужны. Это упрощает безопасность.</p>
+
+<div class="question">12. Какой ожидаемый объём (роликов в день по 6–10 минут)</div>
+<p>По дорожной карте: «1 ролик за 3–6 часов» (полу-авто) и «3–6 часов на ролик» (полная авто). Реалистично на 8 vCPU + 32 GB без GPU при ролике 6–10 мин:</p>
+<table>
+<tr><th>Режим</th><th>Ожидаемый объём</th></tr>
+<tr><td>Сейчас (одна задача параллельно)</td><td>2–4 ролика / сутки</td></tr>
+<tr><td>Concurrency ARQ = 3 + оптимизация Remotion</td><td>6–10 роликов / сутки</td></tr>
+<tr><td>&gt; 10 роликов / сутки стабильно</td><td>Сигнал к +1 worker-серверу (см. бонус)</td></tr>
+</table>
+<p>Курс «3 дня × 15–20 уроков» собирается за <b>2–4 дня</b> работы конвейера, дальше — поток «одна новая ситуация в полях → ролик за вечер».</p>
+
+<div class="question">13. Где будут храниться финальные видео</div>
+<p><b>Двухуровневая схема (рекомендую):</b></p>
+<ol>
+  <li><b>Горячее, 30 дней</b> — MinIO на сервере, бакет <code>kz-renders</code>. Быстро для приёмки и переотдачи в Telegram.</li>
+  <li><b>Холодное, навсегда</b> — внешний S3-совместимый: <b>Yandex Object Storage</b> или <b>Selectel S3</b> (РФ-провайдеры, оплата картой РФ; ~5–20 $/мес за архив). В Postgres — метаданные + ссылки.</li>
+</ol>
+<p>Плюс «оригинал» автоматически отправляется в <b>приватный Telegram-канал заказчика</b> — это пользовательская витрина по <code>docs/architecture.md</code>.</p>
+
+<div class="question">14. Формат входа / выхода</div>
+<h3>Вход</h3>
+<ul>
+  <li>Текст в Telegram (бриф или готовый <code>draft</code>).</li>
+  <li>Голосовое в Telegram → Whisper → текст.</li>
+  <li>Видео-исходник (mp4 / mov) → S3 <code>kz-raw</code>.</li>
+  <li>Структурированное ТЗ через <code>/new</code>: situation, тип клиента A/B/C, длительность 60/90/180 сек.</li>
+</ul>
+<h3>Промежуточные артефакты (внутри пайплайна)</h3>
+<ul>
+  <li><code>script.md</code> — сценарий с тайм-кодами</li>
+  <li><code>scenes.json</code> — раскадровка</li>
+  <li><code>voiceover_*.mp3</code> — ElevenLabs по сценам</li>
+  <li><code>avatar_*.mp4</code> — HeyGen lip-sync по сценам</li>
+  <li><code>broll_*.mp4</code> — Higgsfield / Runway (опционально)</li>
+  <li><code>subtitles.srt</code> / <code>.vtt</code></li>
+</ul>
+<h3>Выход</h3>
+<ul>
+  <li><code>final.mp4</code> — H.264, 1080p (или 1080×1920 vertical для TG/Reels), CRF 20–23, AAC 128 kbps</li>
+  <li><code>thumbnail.jpg</code> — превью</li>
+  <li><code>caption.md</code> — заголовок урока + описание + ссылка на тест (<code>LMS_TEST_LINK_BASE</code>)</li>
+  <li>Карточка кейса в <code>notes/sales-knowledge-base/cases/YYYY-MM-DD-&lt;slug&gt;.md</code> (агент-архивариус)</li>
+</ul>
+
+<div class="question">15. Как это должно подключаться к нашему цифровому офису</div>
+<p>Контент-завод по <code>README.md:24</code> спроектирован как один «отдел» большего AI-офиса. Точки стыковки:</p>
+<ol>
+  <li><b>Очередь Postgres <code>tasks</code></b> — внешний офис кладёт сюда задачи через <code>Task.brief_text</code> или REST-эндпоинт (нужно сделать: <code>POST /v1/tasks</code> поверх <code>app/queue/tasks.py</code>, ~1 день).</li>
+  <li><b>S3 (готовые ролики и метаданные)</b> — единый бакет для всех «отделов»; офис тянет ссылки оттуда.</li>
+  <li><b>Telegram-канал-витрина</b> — общий канал заказчика, бот выкладывает туда.</li>
+  <li><b>База знаний</b> — <code>notes/sales-knowledge-base/</code> сделать симлинком/git-submodule в общую knowledge-репу офиса.</li>
+  <li><b>Шина событий</b> — Redis pub/sub: на каждое <code>task.status_changed</code> шлём событие, офис подписывается (для дашбордов и продаж).</li>
+</ol>
+
+<hr>
+
+<h2>Бонус: worker-сервер отдельно от офиса</h2>
+<div class="callout callout-ok"><b>Да, можно и рекомендую.</b> Это естественная развилка архитектуры. Контент-завод по природе CPU/IO-bound и «врывной» (рендер 15–20 мин под полной нагрузкой), офис управления — лёгкий и долгоживущий. Разделить — правильно.</div>
+
+<h3>Топология</h3>
+<div class="topology">┌─────────────────────────────┐         ┌──────────────────────────────────┐
+│  СЕРВЕР УПРАВЛЕНИЯ (офис)   │         │  WORKER-СЕРВЕР (контент-завод)   │
+│  2 vCPU / 4 GB / 40 GB      │         │  8 vCPU / 32 GB / 250 GB NVMe    │
+│                             │         │                                  │
+│ - Postgres (общая БД офиса) │◄────────┤ - ARQ-воркер                     │
+│ - Redis (общая очередь)     │◄────────┤ - Remotion render service        │
+│ - REST API офиса            │         │ - ffmpeg                         │
+│ - Telegram-бот (long poll)  │         │ - MinIO «горячий» кэш            │
+│ - Дашборды                  │         │ - HeyGen / EL / Higgsfield       │
+└─────────────────────────────┘         └──────────────────────────────────┘
+        │                                              │
+        └──────────►  Внешний S3 (архив)  ◄────────────┘</div>
+
+<h3>Что меняется в коде</h3>
+<p>Только <code>.env</code> на воркере: <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>S3_ENDPOINT_URL</code> указывают на офисный сервер. ARQ из коробки умеет distributed: один Redis — много воркеров. <code>docker-compose.yml</code> режется на два compose-файла. <b>Минут на 30 работы.</b></p>
+
+<h3>Плюсы и минусы</h3>
+<div class="grid-two">
+<table>
+<tr><th>Плюсы</th></tr>
+<tr><td>Офис не падает при тяжёлом рендере</td></tr>
+<tr><td>Горизонтально докинуть второй worker-сервер при росте</td></tr>
+<tr><td>Релизы воркера без даунтайма бота</td></tr>
+</table>
+<table>
+<tr><th>Минусы</th></tr>
+<tr><td>Сетевой трафик между серверами (исходники / рендеры по S3)</td></tr>
+<tr><td>Нужен VPN или приватная сеть между ВМ у одного провайдера (Selectel / Yandex.Cloud дают бесплатно)</td></tr>
+</table>
+</div>
+
+<hr>
+
+<h2>Финальная конфигурация (один сервер на старт)</h2>
+<table>
+<tr><th>Параметр</th><th>Значение</th></tr>
+<tr><td>CPU</td><td>8 vCPU (Xeon / EPYC, AVX2+)</td></tr>
+<tr><td>RAM</td><td>32 GB</td></tr>
+<tr><td>Диск</td><td>250 GB NVMe SSD</td></tr>
+<tr><td>GPU</td><td>нет</td></tr>
+<tr><td>ОС</td><td>Ubuntu 22.04 LTS или 24.04 LTS</td></tr>
+<tr><td>Docker</td><td>Compose v2</td></tr>
+<tr><td>Сеть</td><td>публичный IPv4 + firewall: только 22, 443 наружу</td></tr>
+<tr><td>Архив</td><td>внешний S3 (Yandex / Selectel)</td></tr>
+<tr><td>Провайдер РФ</td><td>Selectel / Timeweb Cloud / Yandex.Cloud — все принимают карты РФ</td></tr>
+<tr><td><b>Ориентир по цене</b></td><td><b>6–10 тыс ₽/мес</b> (соответствует <code>docs/budget.md</code>: $40–120)</td></tr>
+</table>
+
+<div class="callout"><b>Эволюция:</b> когда дойдём до &gt;10 роликов/сутки или решим присоединять остальные «отделы» AI-офиса — разносим на 2 ВМ как в схеме выше; код менять не придётся.</div>
+
+<footer>
+  <div>Контент-завод · параметры сервера</div>
+  <div>kontent-zavod / docs / server-requirements</div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,1013 @@
+"""Формат «диалог»: общий план, оба героя в кадре, реплики идут одной сценой.
+
+Эталон — `test_output/dialog_solo/DIALOG_FLOW.mp4`. Двое сидят на диване в
+кальянной лицом в кадр, между ними на столе банка WTO, реплики режутся встык,
+фон и дым не откатываются на склейках.
+
+Как это собрано и почему именно так (каждый пункт — след от грабель):
+  · мизансцена: оба РАЗВЁРНУТЫ К КАМЕРЕ, переглядываются только глазами. На
+    профиле липсинк разваливается — связь правки рта с голосом 0.036 против
+    0.38 на лице в камеру;
+  · сцены генерятся ЦЕПОЧКОЙ: стартовый кадр реплики — хвост предыдущего
+    БАЗОВОГО клипа, выправленный по яркости мастера. От одного эталонного кадра
+    поза сбрасывается на каждом стыке и человек «телепортируется» обратно, а
+    если брать хвост уже собранной сцены, в цепочку попадают потери липсинка и
+    перекодирования: за восемь реплик картинка глохла с 77 до 64 по яркости и
+    покрывалась квадратами (замер по ролику задачи 23);
+  · очередь нужна ТОЛЬКО базовым клипам. Липсинк и вклейка от соседних реплик
+    не зависят и считаются параллельно, не дожидаясь конца цепочки;
+  · липсинк идёт по КРОПУ головы говорящего и вклеивается обратно: выбрать
+    лицо в общем плане моделью нельзя, она держится за одно и то же;
+  · молчащий получает СВОЙ проход липсинка с дорожкой тишины. Промтом его рот
+    не удержать: три дубля подряд давали то чистый результат, то говорящего
+    слушателя. Тишина закрывает рот принудительно;
+  · банку никто не трогает, а надпись WTO кладётся статичным оверлеем: мелкий
+    текст генеративка размывает на любом движении.
+
+Мастер-кадр лежит в `assets/dialog_wide.png`, и все координаты ниже измерены
+по нему. Он же держит одинаковый каст во всех роликах.
+"""
+from __future__ import annotations
+
+import asyncio
+from html import escape
+import json
+from pathlib import Path
+
+import httpx
+from loguru import logger
+
+from app import voice
+from app.agents.dialog import Turn, make_dialog
+from app.config import settings
+from app.db.models import Asset, AssetKind, Task, TaskStatus
+from app.db.session import get_session
+from app.integrations import higgsfield_mcp, media, replicate
+from app.montage.ffmpeg import probe, run_bytes, run_checked
+from app.montage.headswap import Box, feather_mask, label_png, locate_head, match_levels
+from app.pipelines.status import mark
+from app.pipelines.steps import step_mark_review, step_transcribe
+from app.pipelines.story import _human, hold_for_review
+from app.publish.deliver import prepare as prepare_send
+from app.publish.progress import notify, send_render
+from app.publish.telegram_channel import notify_publish, prepare_publish_parts
+from app.quiz import ensure_test
+from app.storage.s3 import storage
+from app.voices import cast
+
+FPS = 24
+SIZE = (1920, 1080)
+# Каталог задачи ПОСТОЯННЫЙ: база, липсинк и собранные сцены стоят денег, и
+# перезапуск после падения обязан продолжить с той реплики, на которой встали.
+WORK_ROOT = Path(__file__).resolve().parents[2] / "test_output" / "tasks"
+_ALLOWED_CLIP_SEC = (5, 10)
+# Потолок одного плана — 10 секунд. Речь идёт примерно 14 знаков в секунду,
+# отсюда предел реплики; длиннее — режем по границе предложения.
+MAX_TURN_CHARS = 130
+
+MASTER = Path(__file__).resolve().parents[2] / "assets" / "dialog_wide.png"
+# Головы и банка на мастер-кадре. Проверено отрисовкой рамок на самом кадре:
+# считать по непроверенной рамке — верный способ получить убедительное,
+# но неверное число.
+HEAD: dict[str, Box] = {"manager": (480, 30, 400, 400), "owner": (1120, 40, 420, 420)}
+HEAD_BLUR = 40   # растушёвка овала: чем шире, тем незаметнее переход
+TIN_PATCH: Box = (800, 750, 270, 290)
+TIN_LABEL = (943, 880)     # центр надписи: середина корпуса банки
+
+# Кто где сидит и чьим голосом говорит.
+_SIDE = {"manager": "the younger man on the left", "owner": "the older man on the right"}
+_SPEAKER = {"owner": "partner", "manager": "ambassador"}
+# Как герои выглядят на мастер-кадре — отсюда подбирается голос. Меняется кадр
+# — меняется описание, и озвучка переедет за ним (просьба заказчика: голос
+# должен соответствовать типажу, «у бородатого араба такой голос»).
+CHARACTERS = {
+    "manager": "молодой мужчина лет тридцати, короткая стрижка, энергичный представитель бренда",
+    "owner": ("мужчина за пятьдесят, густая тёмная борода, южная внешность, "
+              "спокойный владелец кальянной"),
+}
+
+_LISTEN = (
+    "The other man LISTENS IN SILENCE: his mouth stays CLOSED the whole time, he does not "
+    "speak, does not smile, only small nods, blinks and a calm attentive look at his companion."
+)
+_STAGE = (
+    "Both men keep their faces toward the camera, mouths visible to the lens, they glance at "
+    "each other only with their eyes. The black tin on the table stays completely still, nobody "
+    "touches it. Hookah smoke drifts, guests move slightly in the background. Locked-off tripod, "
+    "static camera, one continuous shot."
+)
+_NEG = (
+    "both men talking, listener talking, listener open mouth, listener smiling, laughing, "
+    "profile, head turned away, looking down, hands over face, camera pan, zoom, cut, "
+    "scene change, framing change, hand near the tin, open tin, tin moving, tin lifted"
+)
+
+
+def dialog_script_text(turns: list[Turn]) -> str:
+    """Реплики человеческим видом: кто говорит и что."""
+    who = {"owner": "Владелец", "manager": "Представитель"}
+    lines = [f"<b>Диалог</b> · {len(turns)} реплик\n"]
+    lines += [f"<b>{who.get(t.who, t.who)}:</b> {t.text}" for t in turns]
+    return "\n\n".join(lines)[:3500]
+
+
+def _clip_seconds(need: float) -> int:
+    for allowed in _ALLOWED_CLIP_SEC:
+        if need <= allowed + 0.01:
+            return allowed
+    return _ALLOWED_CLIP_SEC[-1]
+
+
+def _clamp(box: Box) -> Box:
+    """Рамка обязана лежать внутри кадра: вклейка делается через pad по её углу."""
+    x, y, w, h = box
+    x = max(0, min(x, SIZE[0] - 16))
+    y = max(0, min(y, SIZE[1] - 16))
+    return x, y, min(w, SIZE[0] - x), min(h, SIZE[1] - y)
+
+
+def _split_long(turns: list[Turn]) -> list[Turn]:
+    """Режет длинные реплики по границе предложения.
+
+    Резать готовую озвучку нельзя — разрыв попадёт в середину слова, поэтому
+    делим текст ДО синтеза, и каждый кусок становится своей сценой.
+    """
+    out: list[Turn] = []
+    for t in turns:
+        if len(t.text) <= MAX_TURN_CHARS:
+            out.append(Turn(idx=len(out), who=t.who, text=t.text, mood=t.mood))
+            continue
+        marked = t.text.replace("! ", "!|").replace("? ", "?|").replace(". ", ".|")
+        buf, chunks = "", []
+        for sentence in marked.split("|"):
+            if buf and len(buf) + len(sentence) + 1 > MAX_TURN_CHARS:
+                chunks.append(buf.strip())
+                buf = sentence
+            else:
+                buf = f"{buf} {sentence}".strip()
+        if buf:
+            chunks.append(buf.strip())
+        logger.info("dialog: реплика {} знаков разрезана на {}", len(t.text), len(chunks))
+        for chunk in chunks:
+            out.append(Turn(idx=len(out), who=t.who, text=chunk, mood=t.mood))
+    return out
+
+
+def voice_of(who: str) -> str:
+    """Голос героя по его виду в кадре. Явная настройка в .env всегда сильнее."""
+    other = "owner" if who == "manager" else "manager"
+    return cast(CHARACTERS[who],
+                avoid=settings.voice_for(_SPEAKER[other]) or "",
+                override=settings.voice_for(_SPEAKER[who]) or "")
+
+
+# Сцена диалога идёт около 6 минут. Раньше они снимались по очереди — восемь
+# сцен занимали 50 минут; теперь заходами по числу параллельных генераций.
+_MINUTES_PER_WAVE = 6.5
+_MINUTES_AROUND = 4
+
+
+def _eta_minutes(scenes: int) -> int:
+    at_once = (1 if settings.dialog_chain_scenes
+               else max(1, settings.media_parallel_videos))
+    waves = -(-scenes // at_once)
+    return max(1, round(waves * _MINUTES_PER_WAVE + _MINUTES_AROUND))
+
+
+async def _voice(turn: Turn, work: Path) -> tuple[Path, float]:
+    wav = work / f"voice_{turn.idx:02d}.wav"
+    if not wav.exists():
+        speaker = _SPEAKER[turn.who]
+        voice_id = voice_of(turn.who)
+        if not voice_id:
+            raise RuntimeError(f"не задан голос для {speaker!r} (.env)")
+        mp3 = work / f"voice_{turn.idx:02d}.mp3"
+        # Проверенная озвучка: чистка текста плюс пересъём дубля с повтором
+        # или обрывом — то, на что жаловался заказчик по ролику задачи 14.
+        mp3.write_bytes(await voice.speak(turn.text, voice_id, speaker=speaker))
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(mp3),
+                          "-ar", "44100", "-ac", "1", str(wav))
+    return wav, (await probe(wav)).duration_sec
+
+
+async def _base(start: Path, prompt: str, secs: float, dest: Path) -> None:
+    """Базовый клип реплики — через общий выбор провайдера.
+
+    Раньше диалог ходил в Replicate напрямую, мимо переключателя: у Higgsfield
+    нет липсинка по готовому кадру, и весь формат осел на одном сервисе. Но
+    клипы-то оживлять умеют оба, а у Higgsfield это идёт по подписке. Липсинк
+    остаётся на Replicate — там он единственный.
+    """
+    dest.write_bytes(await media.animate(
+        start.read_bytes(), prompt, duration=_clip_seconds(secs), negative=_NEG,
+    ))
+
+
+async def _tail(src: Path, dest: Path) -> Path:
+    await run_checked("ffmpeg", "-y", "-v", "error", "-sseof", "-0.10", "-i", str(src),
+                      "-frames:v", "1", "-update", "1", str(dest))
+    return dest
+
+
+async def _segment(base: Path, prompt: str, secs: float, work: Path, idx: int) -> Path:
+    """Кусок базы ровно по длине реплики.
+
+    Раньше нехватку дотягивали обратным проходом — на экране это читалось как
+    «время пошло вспять». Теперь генерим продолжение сцены с её хвоста.
+    """
+    seg = work / f"seg_{idx:02d}.mp4"
+
+    async def cut(src: Path) -> None:
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(src), "-t", f"{secs:.2f}",
+            "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p",
+            "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-an", str(seg),
+        )
+
+    await cut(base)
+    if (await probe(seg)).duration_sec >= secs - 0.2:
+        return seg
+
+    cont = work / f"base_{idx:02d}b.mp4"
+    if not cont.exists():
+        await _base(await _tail(base, work / f"tail_{idx:02d}.png"), prompt, secs, cont)
+    lst = work / f"cat_{idx:02d}.txt"
+    lst.write_text(f"file '{base}'\nfile '{cont}'\n")
+    joined = work / f"joined_{idx:02d}.mp4"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                      "-i", str(lst), "-c:v", "libx264", "-crf", "16",
+                      "-pix_fmt", "yuv420p", "-an", str(joined))
+    await cut(joined)
+    return seg
+
+
+async def _crop(seg: Path, box: Box, dest: Path) -> Path:
+    x, y, w, h = box
+    await run_checked(
+        "ffmpeg", "-y", "-v", "error", "-i", str(seg), "-vf",
+        f"crop={w}:{h}:{x}:{y},scale=1024:1024:flags=lanczos", "-an",
+        "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", str(dest),
+    )
+    return dest
+
+
+async def _silence(secs: float, dest: Path) -> Path:
+    await run_checked("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                      "anullsrc=r=44100:cl=mono", "-t", f"{secs:.2f}", str(dest))
+    return dest
+
+
+async def _lipsync(crop: Path, wav: Path, dest: Path, label: str) -> Path | None:
+    """Липсинк одной головы. Отказ модели не должен ронять весь ролик.
+
+    Поймали на живом прогоне: одна голова из шестнадцати упала внутри модели —
+    и погибла вся сборка, двадцать пять минут работы и уже оплаченные клипы.
+    Пробуем второй раз, а если и он не вышел — берём кроп как есть: сцена
+    получится без синхрона, но ролик доедет до конца, и человек об этом узнает.
+    """
+    if dest.exists():      # готовый липсинк переиспользуем: пересборка не должна
+        return dest        # заново дёргать платную модель
+
+    async with httpx.AsyncClient(timeout=180.0) as client:
+        vid_url = await replicate.upload(client, crop.read_bytes(), crop.name)
+        aud_url = await replicate.upload(client, wav.read_bytes(), wav.name)
+
+    for attempt in (1, 2):
+        try:
+            dest.write_bytes(await replicate.lipsync(vid_url, aud_url, label=label))
+            return dest
+        except Exception as exc:  # noqa: BLE001 — модель падает изнутри, это бывает
+            logger.warning("dialog: липсинк {} не вышел (попытка {}): {}",
+                           label, attempt, str(exc)[:160])
+    logger.error("dialog: липсинк {} не удался дважды — беру кроп без синхрона", label)
+    dest.write_bytes(crop.read_bytes())
+    return None
+
+
+# За сколько секунд до конца сцены вклейка возвращается к исходному кадру.
+# Зритель видит конец сцены С вклейкой, а следующая сцена стартует с кадра БЕЗ
+# неё — на склейке голова менялась рывком (замер: разница в зоне героя 4-6.5
+# против 1.0-1.3 при обычном движении). Гасим вклейку к финалу — стык сходится.
+SEAM_FADE = 0.25
+
+
+def _head_layer(src: int, mask: int, box: Box, lut: str, base: str, out: str,
+                dur: float = 0.0) -> str:
+    x, y, w, h = box
+    fade = ""
+    if dur > SEAM_FADE * 2:
+        # Прозрачность маски уводим в ноль на последних кадрах сцены.
+        fade = (f",geq=lum='p(X,Y)':a='p(X,Y)*"
+                f"if(gt(T,{dur - SEAM_FADE:.2f}),({dur:.2f}-T)/{SEAM_FADE:.2f},1)'")
+    return (
+        f"[{src}:v]scale={w}:{h}:flags=lanczos,{lut},setpts=PTS-STARTPTS,"
+        f"pad={SIZE[0]}:{SIZE[1]}:{x}:{y},format=rgba[h{src}];"
+        f"[{mask}:v]format=gray,loop=loop=-1:size=1,setpts=N/{FPS}/TB{fade}[m{src}];"
+        f"[h{src}][m{src}]alphamerge[a{src}];"
+        f"[{base}][a{src}]overlay=0:0:shortest=1[{out}];"
+    )
+
+
+async def _compose(
+    seg: Path, heads: list[tuple[Path, Path, Box]], work: Path, idx: int
+) -> Path:
+    """Собирает сцену: кадр базы + вклеенные головы + чистая банка с надписью."""
+    dest = work / f"scene_{idx:02d}.mp4"
+    seg_dur = (await probe(seg)).duration_sec
+    px, py, pw, ph = TIN_PATCH
+
+    patch = work / "tin_patch.png"
+    if not patch.exists():
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(MASTER), "-vf",
+                          f"crop={pw}:{ph}:{px}:{py}", "-frames:v", "1", str(patch))
+    pmask = work / "tin_mask.png"
+    if not pmask.exists():
+        feather_mask(pmask, (px, py, pw, ph), blur=12, size=SIZE)
+    label = label_png(work / "wto_label.png")
+
+    from PIL import Image
+
+    lw, lh = Image.open(label).size
+    lx, ly = TIN_LABEL[0] - lw // 2, TIN_LABEL[1] - lh // 2
+
+    inputs: list[str] = ["-i", str(seg)]
+    graph, stage = "", "0:v"
+    for n, (synced, mask, box) in enumerate(heads):
+        src, msk = 1 + n * 2, 2 + n * 2
+        inputs += ["-i", str(synced), "-i", str(mask)]
+        out = f"v{n}"
+        graph += _head_layer(src, msk, box, match_levels(seg, synced, box), stage, out,
+                             dur=seg_dur)
+        stage = out
+    tin, tinmask, lab = 1 + len(heads) * 2, 2 + len(heads) * 2, 3 + len(heads) * 2
+    inputs += ["-i", str(patch), "-i", str(pmask), "-i", str(label)]
+    graph += (
+        f"[{tin}:v]pad={SIZE[0]}:{SIZE[1]}:{px}:{py},format=rgba[tp];"
+        f"[{tinmask}:v]format=gray[tm];[tp][tm]alphamerge[tpa];"
+        f"[{stage}][tpa]overlay=0:0[clean];"
+        f"[clean][{lab}:v]overlay=x={lx}:y={ly}"
+    )
+
+    await run_checked(
+        "ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph,
+        "-r", str(FPS), "-an", "-c:v", "libx264", "-crf", "18", "-preset", "medium",
+        "-pix_fmt", "yuv420p", str(dest),
+    )
+    return dest
+
+
+async def _yavg(src: Path) -> float:
+    """Средняя яркость кадра — по ней ловим сползание картинки."""
+    out = await run_checked(
+        "ffmpeg", "-v", "error", "-i", str(src), "-vf",
+        "signalstats,metadata=print:file=-", "-frames:v", "1", "-f", "null", "-",
+    )
+    text = out if isinstance(out, str) else ""
+    for line in text.splitlines():
+        if "lavfi.signalstats.YAVG=" in line:
+            return float(line.strip().split("=")[1])
+    return 0.0
+
+
+async def _seed(src: Path, dest: Path) -> Path:
+    """Стартовый кадр следующей сцены: хвост + выравнивание яркости по мастеру.
+
+    Замер по готовому ролику: от первой сцены к восьмой яркость падала 76.7 →
+    63.7, картинка глохла, а по краям лезли квадраты. Каждый прыжок цепочки
+    отдавал модели уже потемневший кадр, и потери копились. Возвращаем яркость
+    к исходной — дальше по цепочке уходит нормальный кадр, а не выцветший.
+    """
+    await _tail(src, dest)
+    want, have = await _yavg(MASTER), await _yavg(dest)
+    if not have:
+        return dest
+    delta = max(-0.15, min(0.15, (want - have) / 255.0))
+    if abs(delta) < 0.01:
+        return dest
+    fixed = dest.with_name(dest.stem + "_fix.png")
+    await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(dest),
+                      "-vf", f"eq=brightness={delta:.4f}", "-frames:v", "1", str(fixed))
+    logger.info("dialog: стартовый кадр выправлен на {:+.3f} (было {:.1f}, надо {:.1f})",
+                delta, have, want)
+    return fixed
+
+
+def _prompt_for(turn: Turn) -> str:
+    listener = "owner" if turn.who == "manager" else "manager"
+    return (f"{_SIDE[turn.who].capitalize()} {turn.mood}, while {_SIDE[listener]} listens. "
+            f"{_LISTEN} {_STAGE}")
+
+
+def _speech_prompt(turn: Turn) -> str:
+    """Задание для модели, которая говорит сама: кто именно ведёт реплику."""
+    return (f"{_SIDE[turn.who].capitalize()} speaks to his companion, {turn.mood}, "
+            f"his lips move in sync with the audio track. {_LISTEN} {_STAGE}")
+
+
+async def _normalize(base: Path, work: Path, idx: int) -> Path:
+    """Клип модели к общему знаменателю: размер, частота кадров, кодек.
+
+    Длину НЕ трогаем — её подгоняет дорожка. Раньше это делала нарезка под
+    реплику, но вместе с длиной она резала и конец фразы.
+    """
+    seg = work / f"seg_{idx:02d}.mp4"
+    if not seg.exists():
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(base),
+            "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p",
+            "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-an", str(seg),
+        )
+    return seg
+
+
+async def _fit_audio_to_clip(voice: Path, clip: Path, work: Path, idx: int) -> Path:
+    """Дорожка, подтянутая по темпу под ФАКТИЧЕСКУЮ длину клипа.
+
+    Говорящая модель принимает только целые секунды и раскладывает речь по всей
+    длине клипа, а не по дорожке: на реплике 8.29 с клип вышел 9.04 с, и в
+    последнюю секунду — где в дорожке тишина — лицо двигалось как в говорящих.
+    Губы шли на 9% медленнее слов, отставание копилось к концу сцены.
+
+    Резать клип под дорожку нельзя — растяжение от этого не исчезает. Поэтому
+    оставляем клип целиком, а дорожку подгоняем под него: `atempo` меняет темп,
+    не трогая высоту голоса, и на расхождении меньше полусекунды это неслышно.
+    """
+    want = (await probe(clip)).duration_sec
+    have = (await probe(voice)).duration_sec
+    if not want or not have:
+        return voice
+    tempo = have / want
+    dest = work / f"voice_{idx:02d}_fit.wav"
+    if dest.exists():
+        return dest
+    if not 0.9 <= tempo <= 1.15:
+        # Клип разошёлся с репликой сильнее, чем можно вытянуть темпом: тянуть
+        # дальше — значит испортить речь. Добиваем тишиной или подрезаем.
+        logger.warning("dialog: сцена {:02d} — клип {:.2f}с против реплики {:.2f}с, "
+                       "темп не трогаю", idx, want, have)
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
+                          "-af", "apad", "-t", f"{want:.3f}", str(dest))
+        return dest
+    await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
+                      "-af", f"atempo={tempo:.5f},apad", "-t", f"{want:.3f}", str(dest))
+    logger.info("dialog: сцена {:02d} — дорожка подтянута к клипу {:.2f}с, темп {:.3f}",
+                idx, want, tempo)
+    return dest
+
+
+async def _base_clip(turn: Turn, start: Path, secs: float, work: Path,
+                     voice: Path | None = None) -> Path:
+    """Клип реплики: только это звено требует очереди — сцена начинается с
+    хвоста предыдущей, иначе герои «телепортируются».
+
+    Если модель говорит сама, клип берём ЦЕЛИКОМ, как отдала модель: нарезка под
+    длину реплики не убирает растяжение речи, а только рвёт конец фразы и тянет
+    за собой дорисовку хвоста немой моделью. Дорожку под клип подтягивает
+    `_fit_audio_to_clip`.
+    """
+    idx = turn.idx
+    base = work / f"base_{idx:02d}.mp4"
+    if settings.dialog_native_speech and voice is not None:
+        if not base.exists():
+            base.write_bytes(await higgsfield_mcp.animate_speaking(
+                start.read_bytes(), voice.read_bytes(), _speech_prompt(turn), duration=secs))
+        return await _normalize(base, work, idx)
+    if not base.exists():
+        await _base(start, _prompt_for(turn), secs, base)
+    return await _segment(base, _prompt_for(turn), secs, work, idx)
+
+
+async def _heads(turn: Turn, seg: Path, wav: Path, secs: float,
+                 work: Path) -> tuple[Path, list[str]]:
+    """Липсинк говорящего и молчащего + вклейка. Ни от чего, кроме своей сцены,
+    не зависит — поэтому идёт параллельно с остальными репликами."""
+    idx = turn.idx
+    listener = "owner" if turn.who == "manager" else "manager"
+
+    frame = work / f"frame_{idx:02d}.png"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(seg), "-frames:v", "1", str(frame))
+
+    order = [(listener, None), (turn.who, wav)]
+    if not settings.dialog_mute_listener:
+        order = order[1:]
+
+    lost: list[str] = []
+
+    async def one(who: str, audio: Path | None) -> tuple[Path, Path, Box]:
+        box = _clamp(locate_head(frame, MASTER, HEAD[who]))
+        logger.info("dialog: {:02d} голова {} найдена {}", idx, who, box)
+        crop = await _crop(seg, box, work / f"crop_{idx:02d}_{who}.mp4")
+
+        if audio is None and settings.dialog_freeze_listener:
+            # Молчащему рот ЗАМОРАЖИВАЕМ первым кадром сцены. Прогон липсинка с
+            # тишиной его не закрывает: в режиме pro базовый клип живо двигает
+            # обоих, и слушатель «подговаривает» — отрыв говорящего падал до
+            # неразличимого. Заодно это половина расходов на липсинк.
+            still = work / f"still_{idx:02d}_{who}.mp4"
+            if not still.exists():
+                await run_checked(
+                    "ffmpeg", "-y", "-v", "error", "-i", str(crop), "-frames:v", "1",
+                    str(still.with_suffix(".png")))
+                await run_checked(
+                    "ffmpeg", "-y", "-v", "error", "-loop", "1", "-i",
+                    str(still.with_suffix(".png")), "-t", f"{secs:.2f}", "-r", str(FPS),
+                    "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", str(still))
+            synced = still
+        else:
+            track = audio or await _silence(secs, work / f"mute_{idx:02d}.wav")
+            sync_path = work / f"sync_{idx:02d}_{who}.mp4"
+            if await _lipsync(crop, track, sync_path, f"{idx:02d}/{who}") is None:
+                lost.append(f"{idx + 1}/{who}")
+            synced = sync_path
+        mask = feather_mask(work / f"mask_{idx:02d}_{who}.png", box,
+                            blur=HEAD_BLUR, size=SIZE, mouth_only=settings.dialog_mouth_only)
+        return synced, mask, box
+
+    # Говорящий и молчащий считаются одновременно — это два независимых прогона.
+    heads = list(await asyncio.gather(*(one(who, audio) for who, audio in order)))
+    # Слушателя вклеиваем ПЕРВЫМ: если рамки где-то пересекутся, говорящий
+    # окажется сверху — его рот важнее.
+    scene = await _compose(seg, heads, work, idx)
+    logger.info("dialog: сцена {:02d} ({}) готова, {:.1f}с", idx, turn.who, secs)
+    return scene, lost
+
+
+async def _sharpness(src: Path, at: float) -> float:
+    """Резкость кадра — разброс лапласиана. Падает от сцены к сцене: модель
+    режет детали вдвое за проход, а следующая сцена стартует с её же кадра."""
+    import numpy as np
+
+    raw = await run_bytes(
+        "ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(src), "-vf",
+        "scale=960:540,format=gray", "-frames:v", "1", "-f", "rawvideo", "-",
+    )
+    if len(raw) < 960 * 540:
+        return 0.0
+    a = np.frombuffer(raw[: 960 * 540], dtype=np.uint8).reshape(540, 960).astype(np.float32)
+    lap = 4 * a[1:-1, 1:-1] - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:]
+    return float(np.abs(lap).var())
+
+
+def _unsharp_for(have: float, want: float) -> str:
+    """Подтянуть резкость сцены к ПЕРВОЙ сцене — в обе стороны.
+
+    Мягкую сцену подкручиваем: подкрутка не рисует утраченное, но возвращает
+    читаемость краёв; выше 2.5 лезут ореолы, поэтому там потолок.
+
+    Хрустящую — наоборот, приглушаем. Замер резкости считает лапласиан, а он
+    растёт и от настоящей фактуры, и от пережатия: на говорящей модели восьмая
+    сцена дала 866 против 203 у первой, хотя фактура ткани там как раз смазана в
+    пятна, а края звенят. Тянуть первую сцену к такой «резкости» — портить
+    хорошее ради плохого, поэтому цель это всегда первая сцена, а не самая
+    хрустящая.
+    """
+    if have <= 0 or want <= 0:
+        return ""
+    if have >= want * 2.0:
+        return "unsharp=3:3:-0.40:3:3:0.0"
+    if have >= want:
+        return ""
+    strength = min(2.5, max(0.0, (want / have - 1.0) * 1.2))
+    return "" if strength < 0.15 else f"unsharp=5:5:{strength:.2f}:5:5:0.0"
+
+
+async def _rgb_frame(src: Path, at: float):
+    """Кадр 320×180 в RGB — один декод на замер вместо трёх."""
+    import numpy as np
+
+    raw = await run_bytes(
+        "ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(src), "-vf",
+        "scale=320:180,format=rgb24", "-frames:v", "1", "-f", "rawvideo", "-",
+    )
+    if len(raw) < 320 * 180 * 3:
+        return None
+    return np.frombuffer(raw[: 320 * 180 * 3], dtype=np.uint8).reshape(
+        180, 320, 3).astype("float32")
+
+
+def _gray(frame):
+    import numpy as np
+
+    return frame @ np.array([0.299, 0.587, 0.114], dtype="float32")
+
+
+def _levels_of(frame) -> tuple[float, float]:
+    """Яркость и насыщенность кадра — по ВСЕМУ кадру и В ТОМ ЖЕ пространстве,
+    где работает фильтр `eq`.
+
+    По всему кадру: глаз на склейке сравнивает картинку целиком, а не кусок
+    фона. Замер по «неподвижному фону» звучал разумно, но проверка показала
+    обратное — размах яркости по началам сцен вырос 4.9 → 13.0, потому что
+    пятно тёмное и маленькое, и небольшая ошибка на нём превращается в крупный
+    сдвиг всего кадра.
+
+    Насыщенность считаем как длину вектора цветности в YUV, а не как размах
+    каналов в RGB. `eq` умножает именно цветность, поэтому такой замер отвечает
+    множителю один в один: посчитал 0.90 — получил 0.90. Пока мерилось в RGB,
+    поправка промахивалась и приходилось доворачивать вслепую.
+
+    Уходит по цепочке именно насыщенность: на пробе яркость стояла (размах 3.2
+    из 255), а цвет наливался от сцены к сцене на 10%. Это и читается как
+    «палитра меняется».
+    """
+    import numpy as np
+
+    r, g, b = frame[:, :, 0], frame[:, :, 1], frame[:, :, 2]
+    u = -0.169 * r - 0.331 * g + 0.500 * b
+    v = 0.500 * r - 0.419 * g - 0.081 * b
+    return float(_gray(frame).mean()), float(np.hypot(u, v).mean())
+
+
+def _grade(have: tuple[float, float], ref: tuple[float, float]) -> str:
+    """Поправка сцены к опорной — ОДНА на сцену, без изменения во времени.
+
+    Правка, ведомая по времени, давала заказчику «тень, которая появилась и
+    исчезла»: между опорными точками картинка ехала, а на границах цветовых
+    окон прыгала. Одна константа на сцену такого не даёт вовсе.
+
+    Правим яркость и насыщенность. Остальное проверено и отвергнуто замером на
+    живом материале (размах по началам сцен, чем ровнее — тем лучше):
+      · контраст — разброс яркости у поздних сцен выше не от палитры, а от
+        хруста пережатия; компенсация темнила кадр на 6 единиц;
+      · баланс каналов — разница в тоне мелкая (0.05 по отношению красного к
+        синему), а правка разводила сцены сильнее: 0.048 → 0.059.
+    """
+    mean, sat = have
+    ref_mean, ref_sat = ref
+    if not mean:
+        return ""
+
+    parts = []
+    shift = max(-25.0, min(25.0, ref_mean - mean))
+    if abs(shift) > 1.5:
+        parts.append(f"eq=brightness={shift / 255.0:.4f}")
+    scale = max(0.85, min(1.15, ref_sat / sat)) if sat else 1.0
+    if abs(scale - 1) > 0.01:
+        parts.append(_saturation_matrix(scale))
+    return ",".join(parts)
+
+
+def _saturation_matrix(k: float) -> str:
+    """Насыщенность через смешивание каналов RGB: out = серое + k·(цвет − серое).
+
+    Не `eq=saturation`: тот крутит цветность в своём YUV, а меряем мы по RGB, и
+    множитель не попадал — сцена после «ослабить на 4%» выходила насыщеннее
+    прежнего, и приходилось доворачивать вслепую. Здесь и замер, и правка живут
+    в одном пространстве, поэтому посчитал 0.90 — получил 0.90.
+    """
+    w = (0.299, 0.587, 0.114)
+    rows = []
+    for i, name in enumerate("rgb"):
+        cells = [w[j] * (1 - k) + (k if i == j else 0.0) for j in range(3)]
+        rows += [f"{name}{ch}={cells[j]:.4f}" for j, ch in enumerate("rgb")]
+    return "colorchannelmixer=" + ":".join(rows)
+
+
+async def _gray_frame(src: Path, at: float):
+    """Кадр 320×180 в оттенках серого — для подгонки кадрирования."""
+    import numpy as np
+
+    raw = await run_bytes(
+        "ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(src), "-vf",
+        "scale=320:180,format=gray", "-frames:v", "1", "-f", "rawvideo", "-",
+    )
+    if len(raw) < 320 * 180:
+        return None
+    return np.frombuffer(raw[: 320 * 180], dtype=np.uint8).reshape(180, 320).astype("float32")
+
+
+def _best_fit(ref, cur) -> tuple[float, int, int, float]:
+    """Масштаб и сдвиг, которыми сцена садится на опорную.
+
+    Модель кадрирует каждую сцену чуть по-своему, даже когда все они стартуют с
+    одного мастер-кадра: замер на пробе — вторая сцена снята на 4% шире, и это
+    больше половины всего расхождения с первой (13.8 из 320 уровней падает до
+    6.2 после подгонки). Заказчик читает это как «палитра меняется», хотя цвет
+    тут ни при чём — меняется крупность.
+    """
+    import numpy as np
+    from PIL import Image
+
+    h, w = ref.shape
+    base = float(np.abs(ref - cur).mean())
+    best = (1.0, 0, 0, base)
+    for step in range(-5, 6):
+        scale = 1.0 + step * 0.02
+        if abs(scale - 1) < 1e-6:
+            continue
+        nw, nh = int(w * scale), int(h * scale)
+        if nw < w or nh < h:
+            continue                      # уменьшать нельзя: появятся поля
+        zoom = np.asarray(Image.fromarray(cur.astype("uint8")).resize((nw, nh)),
+                          dtype="float32")
+        for dy in range(-8, 9, 4):
+            for dx in range(-12, 13, 4):
+                y0, x0 = (nh - h) // 2 + dy, (nw - w) // 2 + dx
+                if y0 < 0 or x0 < 0 or y0 + h > nh or x0 + w > nw:
+                    continue
+                got = float(np.abs(ref - zoom[y0:y0 + h, x0:x0 + w]).mean())
+                if got < best[3]:
+                    best = (round(scale, 2), dx, dy, got)
+    return best
+
+
+async def _align_framing(scenes: list[Path], work: Path) -> list[Path]:
+    """Сцены к одной крупности: масштаб и сдвиг относительно первой.
+
+    Дешевле любой генерации — обычный кроп, — и лечит ровно то, чего не берёт
+    цветокоррекция.
+    """
+    ref = await _gray_frame(scenes[0], 0.1) if scenes else None
+    if ref is None:
+        return scenes
+    out: list[Path] = []
+    for i, scene in enumerate(scenes):
+        cur = await _gray_frame(scene, 0.1)
+        if cur is None:
+            out.append(scene)
+            continue
+        scale, dx, dy, got = _best_fit(ref, cur)
+        if abs(scale - 1) < 0.012 and not dx and not dy:
+            out.append(scene)
+            continue
+        nw, nh = int(SIZE[0] * scale), int(SIZE[1] * scale)
+        # Сдвиг найден на сетке 320×180 — переводим в полный кадр.
+        x0 = (nw - SIZE[0]) // 2 + dx * SIZE[0] // 320
+        y0 = (nh - SIZE[1]) // 2 + dy * SIZE[1] // 180
+        dest = work / f"fit_{i:02d}.mp4"
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(scene),
+            "-vf", (f"scale={nw}:{nh},crop={SIZE[0]}:{SIZE[1]}:"
+                    f"{max(0, min(x0, nw - SIZE[0]))}:{max(0, min(y0, nh - SIZE[1]))}"),
+            "-c:v", "libx264", "-crf", "16", "-preset", "medium",
+            "-pix_fmt", "yuv420p", "-an", str(dest),
+        )
+        logger.info("dialog: сцена {:02d} — крупность подогнана: масштаб {:.2f}, "
+                    "сдвиг {:+d}/{:+d}, расхождение с первой {:.1f}", i, scale, dx, dy, got)
+        out.append(dest)
+    return out
+
+
+async def _scene_levels(scene: Path) -> tuple[float, float]:
+    """Яркость и насыщенность сцены — среднее по нескольким моментам.
+
+    По одной точке поправка ловит случайный кадр: кто-то поднял руку, прошёл
+    дым. Замер один и тот же и для исходной сцены, и для проверки результата —
+    иначе сравниваются разные величины.
+    """
+    STEP = 1.5
+    dur = (await probe(scene)).duration_sec
+    times, t = [], 0.15
+    while t < dur:
+        times.append(t)
+        t += STEP
+    marks = [_levels_of(f) for f in [await _rgb_frame(scene, at) for at in times]
+             if f is not None]
+    if not marks:
+        return 0.0, 0.0
+    return (sum(m[0] for m in marks) / len(marks), sum(m[1] for m in marks) / len(marks))
+
+
+async def _to_one_palette(scenes: list[Path], work: Path) -> list[Path]:
+    """Одна палитра на весь ролик: все сцены равняются на ПЕРВЫЙ кадр первой.
+
+    Заказчик сформулировал так: настройки должны быть те же, что на первом
+    кадре. Опора именно первая сцена, а не «средняя по ролику»: она ближе всех
+    к мастер-кадру, дальше по цепочке картинка только уходит, и равнять на
+    середину значит тащить хорошее начало вслед за испорченным концом.
+
+    Каждую сцену меряем в нескольких точках и берём СРЕДНЮЮ: по одной точке
+    поправка ловит случайный кадр (кто-то поднял руку, прошёл дым).
+    """
+    stats = [await _scene_levels(scene) for scene in scenes]
+
+    # Опора — ПЕРВАЯ сцена, посчитанная ТАК ЖЕ, как остальные. Сравнивать один
+    # кадр со средним по сцене нельзя: это разные величины, и поправка сразу
+    # упирается в пределы (все восемь сцен разом получили минимальные множители).
+    ref = stats[0] if stats else (0.0, 0.0)
+    if not ref[0]:
+        return scenes
+    logger.info("dialog: равняю на первую сцену — яркость {:.1f}, насыщенность {:.1f}", *ref)
+
+    sharp = [await _sharpness(scene, 0.5) for scene in scenes]
+    want = sharp[0] if sharp else 0.0
+
+    fixed: list[Path] = []
+    for i, scene in enumerate(scenes):
+        crisp = _unsharp_for(sharp[i], want)
+        grade, dest = _grade(stats[i], ref), work / f"even_{i:02d}.mp4"
+        if not grade and not crisp:
+            fixed.append(scene)
+            continue
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(scene),
+            "-vf", ",".join(p for p in (grade, crisp) if p),
+            "-c:v", "libx264", "-crf", "16", "-preset", "medium",
+            "-pix_fmt", "yuv420p", "-an", str(dest),
+        )
+        got = await _scene_levels(dest)
+        logger.info("dialog: сцена {:02d} — {}{} → яркость {:.1f}, цвет {:.1f} "
+                    "(надо {:.1f} и {:.1f})", i, grade or "как в первой",
+                    ("" if not crisp else
+                     ", приглушение хруста" if "-" in crisp else ", подкрутка резкости"),
+                    *got, *ref)
+        fixed.append(dest)
+    return fixed
+
+
+async def _assemble(scenes: list[Path], voices: list[Path], work: Path) -> bytes:
+    # Сперва крупность, потом цвет: палитра меряется по кадру целиком, и мерить
+    # её надо уже на том кадре, который пойдёт в ролик.
+    scenes = await _to_one_palette(await _align_framing(scenes, work), work)
+    al = work / "_audio.txt"
+    al.write_text("".join(f"file '{p}'\n" for p in voices))
+    voice_full = work / "voice_full.wav"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                      "-i", str(al), "-ar", "44100", "-ac", "1", str(voice_full))
+
+    vl = work / "_video.txt"
+    vl.write_text("".join(f"file '{p}'\n" for p in scenes))
+    out = work / "dialog.mp4"
+    # Смягчение вешаем на финальный проход: он и так перекодирует, лишней
+    # генерации не появляется, а обработка ложится на весь ролик одинаково.
+    grade = ["-vf", settings.dialog_grade] if settings.dialog_grade else []
+    # Наплыв на стыке ЗАПРЕЩЁН: он укорачивает видео на длину перехода, и звук
+    # уезжает относительно губ. Синхрон важнее мягкой склейки.
+    await run_checked(
+        "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(vl),
+        "-i", str(voice_full), *grade, "-r", str(FPS),
+        "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-shortest", str(out),
+    )
+    return out.read_bytes()
+
+
+async def build_dialog(turns: list[Turn], work: Path, task_id: int | None = None) -> bytes:
+    """Реплики → готовый ролик. Без базы и без LLM: этим же кодом можно собрать
+    диалог руками с сервера по заранее написанным репликам (`scripts/gen.py`).
+
+    `task_id` нужен только для отметок о прогрессе на панели.
+    """
+    # Очереди требует только цепочка базовых клипов: каждый начинается с хвоста
+    # предыдущего, иначе герои телепортируются между репликами. Всё остальное —
+    # озвучка, липсинк, вклейка — от соседей не зависит и идёт параллельно.
+    # Замер на живом ролике: 8 реплик по очереди — 54 минуты, из них 52 на сцены.
+    voiced = await asyncio.gather(*(_voice(turn, work) for turn in turns))
+    voices = [wav for wav, _ in voiced]
+    for turn, (wav, _) in zip(turns, voiced, strict=True):
+        await mark(task_id, AssetKind.voice, str(wav), {"turn": turn.idx, "who": turn.who})
+    # Смету считаем ЗДЕСЬ: озвучка готова, значит длительность каждой сцены
+    # известна точно, и оценка перестаёт быть гаданием.
+    seconds = sum(round(secs) for _, secs in voiced)
+    shot = len(list(work.glob("base_*.mp4")))
+    warning = await media.preflight(
+        max(0, seconds - shot * 6) * settings.dialog_credits_per_second,
+        what=f"{len(turns)} сцен ({seconds} секунд)")
+    if warning:
+        await notify(task_id, warning)
+    await notify(task_id, f"🎙 Озвучены все {len(turns)} реплик.\n"
+                          f"🎬 Снимаю {len(turns)} сцен, это примерно "
+                          f"{_eta_minutes(len(turns))} минут.")
+
+    lost_all: list[str] = []
+
+    async def finish(turn: Turn, seg: Path, wav: Path, secs: float) -> Path:
+        if settings.dialog_native_speech:
+            # Губы уже ведёт сама модель: остаётся только банка с надписью.
+            scene, lost = await _compose(seg, [], work, turn.idx), []
+        else:
+            scene, lost = await _heads(turn, seg, wav, secs, work)
+        lost_all.extend(lost)
+        # Поштучные «снято сцен: k из N» не шлём — см. `story.py`: заказчик
+        # просил убрать эту череду сообщений. Отметка в базе остаётся.
+        await mark(task_id, AssetKind.avatar, str(scene), {"turn": turn.idx, "who": turn.who})
+        return scene
+
+    tasks: list[asyncio.Task[Path]] = []
+    start = work / "start_00.png"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(MASTER),
+                      "-frames:v", "1", str(start))
+
+    async def one(turn: Turn, wav: Path, secs: float, first: Path) -> Path:
+        seg = await _base_clip(turn, first, secs, work, voice=wav)
+        if settings.dialog_native_speech:
+            # Клип пришёл своей длины, и говорит модель по ней же — значит под
+            # неё подгоняется дорожка, иначе губы отстают от слов.
+            voices[turn.idx] = await _fit_audio_to_clip(wav, seg, work, turn.idx)
+        return seg
+
+    if settings.dialog_chain_scenes:
+        # Цепочкой сцены снимаются ТОЛЬКО по очереди: каждая начинается с хвоста
+        # предыдущей, раньше это и делало сборку длинной.
+        for turn, (wav, secs) in zip(turns, voiced, strict=True):
+            seg = await one(turn, wav, secs, start)
+            raw = work / f"base_{turn.idx:02d}.mp4"
+            start = await _seed(raw if raw.exists() else seg,
+                                work / f"start_{turn.idx + 1:02d}.png")
+            tasks.append(asyncio.create_task(finish(turn, seg, wav, secs)))
+    else:
+        # Все сцены стартуют с ОДНОГО мастер-кадра, значит друг от друга не
+        # зависят — и снимать их можно разом. Восемь сцен по очереди занимали
+        # 50 минут; параллельно упираемся только в лимит подписки (шесть видео),
+        # то есть примерно в два захода вместо восьми.
+        room = asyncio.Semaphore(max(1, settings.media_parallel_videos))
+
+        async def shoot(turn: Turn, wav: Path, secs: float) -> Path:
+            async with room:
+                return await one(turn, wav, secs, start)
+
+        segs = await asyncio.gather(*(shoot(t, w, s)
+                                      for t, (w, s) in zip(turns, voiced, strict=True)))
+        for turn, seg, (wav, secs) in zip(turns, segs, voiced, strict=True):
+            tasks.append(asyncio.create_task(finish(turn, seg, wav, secs)))
+
+    scenes = list(await asyncio.gather(*tasks))
+    if lost_all:
+        await notify(task_id, "⚠️ Синхрон губ не получился в сценах: "
+                              + ", ".join(sorted(lost_all)) + ". Ролик собран, но там рот "
+                              "живёт своей жизнью — можно пересобрать эти сцены.")
+    return await _assemble(scenes, voices, work)
+
+
+async def run_dialog_pipeline(task_id: int) -> None:
+    async with get_session() as session:
+        task = await session.get(Task, task_id)
+        if task is None:
+            logger.error("dialog: task_id={} не найдена", task_id)
+            return
+        task.status = TaskStatus.in_progress
+
+    logger.info("dialog: task_id={} старт", task_id)
+
+    try:
+        async with get_session() as session:
+            task = await session.get(Task, task_id)
+
+        transcript = await step_transcribe(task)
+        brief = transcript or task.brief_text or task.title
+        approved, note = task.script_approved, task.script_note
+
+        work = WORK_ROOT / f"dialog_{task_id}"
+        work.mkdir(parents=True, exist_ok=True)
+        logger.info("dialog: рабочий каталог {}", work)
+
+        # Реплики фиксируем на диске: перезапуск после падения обязан продолжить
+        # ТОТ ЖЕ диалог, иначе уже снятые сцены не подойдут к новому тексту.
+        plan = work / "turns.json"
+        if plan.exists():
+            turns = [Turn(idx=i, **d) for i, d in enumerate(json.loads(plan.read_text("utf-8")))]
+            logger.info("dialog: продолжаем прежний диалог, {} реплик", len(turns))
+        else:
+            turns = _split_long(await make_dialog(
+                brief, max_turns=settings.dialog_max_turns, note=note))
+            plan.write_text(json.dumps(
+                [{"who": t.who, "text": t.text, "mood": t.mood} for t in turns],
+                ensure_ascii=False, indent=2,
+            ), "utf-8")
+        await mark(task_id, AssetKind.script, str(plan), {"turns": len(turns)},
+                   say=f"✍️ Сценарий готов: {len(turns)} реплик.")
+        if settings.script_review and not approved:
+            await hold_for_review(task_id, dialog_script_text(turns))
+            return
+        mp4 = await build_dialog(turns, work, task_id=task_id)
+
+        key = f"tasks/{task_id}/render.mp4"
+        storage.put(settings.s3_bucket_renders, key, mp4, "video/mp4")
+        async with get_session() as session:
+            session.add(Asset(
+                task_id=task_id, kind=AssetKind.render, s3_key=key, mime="video/mp4",
+                meta_json={"size_bytes": len(mp4), "pipeline": "dialog", "turns": len(turns)},
+            ))
+        logger.info("dialog: task_id={} готово, {} байт", task_id, len(mp4))
+        # Отправляем сам файл, а не сообщение о нём: по задаче #37 заказчица
+        # получила «лежит в архиве» и спросила, где ролик.
+        caption = f"🎬 <b>#{task_id}</b> · {escape(task.title[:60])}\nГотов."
+        if await prepare_send(task_id, work / "dialog.mp4"):
+            await send_render(task_id, caption)
+        else:
+            await notify(task_id, "✅ Ролик готов. Файл великоват для личных сообщений, "
+                                  f"заберите частями: /archive {task_id}")
+
+        await step_mark_review(task_id, qc_result={"passed": True, "pipeline": "dialog"})
+
+        # Тест составляем ЗДЕСЬ, пока реплики на руках: под роликом в группе
+        # должна быть рабочая ссылка, а не обещание.
+        made = await ensure_test(task_id, task.title, dialog_script_text(turns))
+        if made:
+            await notify(task_id, f"📝 Тест к уроку готов: {made} вопросов.")
+
+        if settings.telegram_channel_id and settings.publish_to_channel:
+            try:
+                num_parts = await prepare_publish_parts(task_id)
+                await notify_publish(task_id, num_parts)
+            except Exception:
+                logger.exception("dialog: подготовка публикации не прошла, task_id={}", task_id)
+
+    except Exception as exc:
+        logger.exception("dialog: task_id={} упало: {}", task_id, exc)
+        await notify(task_id, f"⛔️ Сборка остановилась: {_human(exc)}")
+        async with get_session() as session:
+            t = await session.get(Task, task_id)
+            if t:
+                t.status = TaskStatus.failed
+                t.error = str(exc)
