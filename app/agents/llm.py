@@ -23,6 +23,12 @@ async def complete(prompt: str, *, max_tokens: int, model: str | None = None) ->
         max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
     )
+    # OpenRouter кладёт отказ в поле `error`, а `choices` оставляет пустым: без
+    # этой проверки наружу летел «'NoneType' object is not subscriptable», по
+    # которому не понять, что произошло (см. complete_with_images ниже).
+    if not resp.choices:
+        error = getattr(resp, "error", None) or {}
+        raise RuntimeError(f"модель не ответила: {error.get('message') or resp}")
     return (resp.choices[0].message.content or "").strip()
 
 
