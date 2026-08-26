@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     s3_endpoint_url: str = "http://localhost:9000"
-    s3_public_endpoint_url: str = ""  # used for presigned URLs; defaults to s3_endpoint_url if empty
+    s3_public_endpoint_url: str = (
+        ""  # used for presigned URLs; defaults to s3_endpoint_url if empty
+    )
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
     s3_bucket_raw: str = "kz-raw"
@@ -63,7 +65,7 @@ class Settings(BaseSettings):
     # Concurrency limits for fan-out generation. HeyGen typically caps at
     # 2–5 parallel renders per account tier; ElevenLabs allows more.
     heygen_concurrency: int = 5
-    kling_concurrency: int = 3       # fal Kling i2v throughput, conservative
+    kling_concurrency: int = 3  # fal Kling i2v throughput, conservative
     elevenlabs_concurrency: int = 4  # ElevenLabs Starter plan caps at 5 concurrent
     illustrator_concurrency: int = 6
 
@@ -201,7 +203,8 @@ class Settings(BaseSettings):
     # на одном и том же опыте со статичной картинкой). Модели сообщества
     # запускаются по версии — отсюда двоеточие в имени.
     replicate_lipsync_model: str = (
-        "bytedance/latentsync:637ce1919f807ca20da3a448ddc2743535d2853649574cd52a933120e9b9e293")
+        "bytedance/latentsync:637ce1919f807ca20da3a448ddc2743535d2853649574cd52a933120e9b9e293"
+    )
     lipsync_guidance: float = 2.0
     # Сколько раз перезапрашивать при перегрузке провайдера, паузы растут.
     replicate_attempts: int = 5
@@ -264,11 +267,13 @@ class Settings(BaseSettings):
     # хватает» и «ещё не пора пополнять» есть щель, и задача в ней встаёт
     # намертво: 104 кредита при нужных 200 — снимать нельзя, пополнение молчит,
     # человек ничего не может сделать (задача #42 от 20.08).
-    # ВЫКЛЮЧЕНО по умолчанию (ноль). Проверка 20.08 показала, что автопополнения у
-    # нас нет: в журнале списаний все пополнения — разовые «Credit Package»,
-    # купленные руками. Дожатый до 99 баланс так и остался 99, а четыре кредита
-    # сгорели впустую. Включать, только когда автопополнение реально настроено —
-    # тогда сюда ставится ЕГО порог.
+    # В КОДЕ выключено (ноль) — включается через CREDITS_AUTOFILL_AT в .env, и
+    # только когда в кабинете Higgsfield включён Auto-Refill (Manage Account →
+    # Subscription → Credits auto-refill, нужна сохранённая карта). Сюда ставится
+    # порог из окна настройки — по докам Higgsfield он у подписок с автопополнением
+    # 500. Проверка 20.08 без Auto-Refill: дожатый до 99 баланс так и остался 99,
+    # а четыре кредита сгорели впустую — поэтому без настройки в кабинете порог
+    # держим нулевым.
     credits_autofill_at: float = 0.0
     credits_autofill_nudge_gap: float = 25.0
     credits_autofill_wait_sec: int = 180

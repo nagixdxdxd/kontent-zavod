@@ -10,6 +10,7 @@
 конвейер молча уходит на второго и громко пишет об этом в лог. Работа с
 байтами, а не с ссылками, потому что у провайдеров разные хранилища.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -69,27 +70,58 @@ class NoCreditsError(RuntimeError):
 # Кадр у нашего генератора стоит два кредита — по журналу списаний.
 _NUDGE_FRAME_CREDITS = 2.0
 _NUDGE_MAX_FRAMES = 15
-_NUDGE_PROMPT = ("A plain dark wooden tabletop under a single warm lamp, nothing else "
-                 "in frame, soft shadow, shallow depth of field")
+_NUDGE_PROMPT = (
+    "A plain dark wooden tabletop under a single warm lamp, nothing else "
+    "in frame, soft shadow, shallow depth of field"
+)
+# Опрос баланса в ожидании автопополнения. Вынесено в константу, чтобы тесты
+# крутили ожидание без реальных десяти секунд.
+_POLL_SEC = 10.0
+
+# Дожим и ожидание — одно на весь воркер: параллельные задачи не должны жечь
+# кадры вдвойне, достаточно одного дожима на всех. Пока первая задача ждёт
+# зачисления, вторая увидит уже пополненный баланс и пойдёт снимать.
+_CREDITS_LOCK = asyncio.Lock()
+
+# Так выглядит отказ провайдера по деньгам. Кода у MCP-ошибок нет — ловим по
+# словам из текста отказа.
+_NO_CREDITS_MARKS = (
+    "insufficient",
+    "not enough",
+    "low balance",
+    "top up",
+    "top-up",
+    "refill",
+    "недостаточно",
+    "не хватает",
+    "пополн",
+)
 
 
-async def _spend_down_to_autofill(have: float) -> float:
-    """Дожать баланс до порога автопополнения и дождаться зачисления.
+def _looks_like_no_credits(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return ("credit" in text or "кредит" in text) and any(m in text for m in _NO_CREDITS_MARKS)
+
+
+async def _burn_to_threshold(have: float) -> float:
+    """Дотратить остаток дешёвыми кадрами до порога автопополнения.
 
     Между «на съёмку не хватает» и «ещё не пора пополнять» есть щель, и задача в
     ней встаёт намертво. Задача #42 от 20.08: сто четыре кредита при нужных
-    двухстах — снимать нельзя, автопополнение молчит, потому что срабатывает на
-    сотне, а человек в боте ничего сделать не может.
+    двухстах — снимать нельзя, автопополнение молчит, а человек в боте ничего
+    сделать не может. Дожим дешёвыми кадрами (два кредита за кадр) разблокирует
+    задачу заведомо дешевле одного плана.
 
-    Выход прямой: дотратить остаток дешёвыми кадрами, пока не сработает
-    автопополнение. Кадр стоит два кредита, щель — единицы, так что разблокировка
-    заведомо дешевле одного плана.
+    Кадры заказываем напрямую у Higgsfield, а не через `media.image`: публичная
+    обёртка при отказе уходит на запасного провайдера, и дожим сжёг бы деньги
+    там, не приблизив порог ни на копейку.
     """
     target = settings.credits_autofill_at
+    start = have
     spent = 0
     while have > target and spent < _NUDGE_MAX_FRAMES:
         try:
-            await image(_NUDGE_PROMPT, aspect="16:9")
+            await higgsfield_mcp.image(_NUDGE_PROMPT, aspect="16:9")
         except Exception as exc:  # noqa: BLE001 — не вышло, отказываем как обычно
             logger.warning("media: не вышло дожать баланс — {}", str(exc)[:120])
             break
@@ -98,25 +130,66 @@ async def _spend_down_to_autofill(have: float) -> float:
             have = await higgsfield_mcp.credits()
         except Exception:  # noqa: BLE001
             break
+        if have > start:
+            # Баланс ВЫРОС посреди дожима — пополнение уже пришло, жечь дальше
+            # незачем.
+            logger.info("media: пополнение пришло посреди дожима, кредитов {:.0f}", have)
+            break
         logger.info("media: дожимаю баланс до автопополнения, осталось {:.0f}", have)
+    return have
 
-    if not spent:
-        return have
 
-    # Зачисление приходит не мгновенно — ждём его, иначе откажем зря.
+async def _wait_autofill(have: float) -> float | None:
+    """Ждём зачисления автопополнения. Вырос баланс — возвращаем его, иначе None."""
     deadline = time.monotonic() + settings.credits_autofill_wait_sec
-    while time.monotonic() < deadline:
-        await asyncio.sleep(10)
+    while True:
         try:
             now = await higgsfield_mcp.credits()
         except Exception:  # noqa: BLE001
-            continue
-        if now > have + _NUDGE_FRAME_CREDITS:
+            now = None
+        if now is not None and now > have + _NUDGE_FRAME_CREDITS:
             logger.info("media: автопополнение пришло, кредитов {:.0f}", now)
             return now
-    logger.warning("media: автопополнение не пришло за {} с",
-                   settings.credits_autofill_wait_sec)
-    return have
+        if time.monotonic() >= deadline:
+            logger.warning(
+                "media: автопополнение не пришло за {} с", settings.credits_autofill_wait_sec
+            )
+            return None
+        await asyncio.sleep(_POLL_SEC)
+
+
+async def recover_credits(*, min_need: float = 1.0) -> float | None:
+    """Разблокировка вставшего по деньгам задания: дожим до порога + ожидание.
+
+    Возвращает новый баланс, если деньги на счёте есть (пришло автопополнение
+    или хватило своего), иначе None. Выключено при `credits_autofill_at=0`:
+    проверка 20.08 на живом счёте показала, что без включённого в кабинете
+    Auto-Refill дожим просто жжёт кредиты впустую.
+
+    Три зоны баланса ниже нужной суммы:
+      · выше порога, рядом с ним — дожигаем кадрами до порога и ждём;
+      · ниже порога — пополнение уже обязано идти, просто ждём (жечь нечего);
+      · далеко выше порога — сжигать сотни кредитов безумие, честный отказ.
+    """
+    if not settings.credits_autofill_at:
+        return None
+    async with _CREDITS_LOCK:
+        have = await higgsfield_mcp.credits()
+        # Пока ждали общий замок, соседняя задача могла уже дождаться пополнения.
+        if have >= min_need:
+            return have
+        if have > settings.credits_autofill_at:
+            # Сюда попадаем только при have < min_need, так что проверка
+            # сводится к «до порога рукой подать».
+            if not _worth_nudging(have, min_need):
+                return None
+            before = have
+            have = await _burn_to_threshold(have)
+            if have > before:
+                return have  # пополнение пришло прямо посреди дожима
+            if have > settings.credits_autofill_at:
+                return None  # генератор молчит, дожать не вышло
+        return await _wait_autofill(have)
 
 
 def _worth_nudging(have: float, need: float) -> bool:
@@ -134,9 +207,11 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
     оценка «12 за клип» на диалоге ошибалась вшестеро — сцена там стоит 72, — и
     задача 28 упала посреди работы, хотя проверка её пропустила.
 
-    Нехватка — не отказ от работы, а сообщение с точной суммой: сколько есть,
-    сколько нужно и сколько добавить. Отснятое остаётся на диске, и после
-    пополнения задача продолжается с места остановки.
+    Нехватка с включённым автопополнением — не отказ, а пауза: дожимаем баланс
+    до порога и ждём зачисления (`recover_credits`). Без автопополнения —
+    сообщение с точной суммой: сколько есть, сколько нужно и сколько добавить.
+    Отснятое остаётся на диске, и после пополнения задача продолжается с места
+    остановки.
     """
     if settings.media_provider != "higgsfield":
         return ""
@@ -148,9 +223,11 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
 
     logger.info("media: кредитов {:.0f}, на {} нужно ~{:.0f}", have, what, need_credits)
 
-    if _worth_nudging(have, need_credits):
-        have = await _spend_down_to_autofill(have)
-        logger.info("media: после дожима кредитов {:.0f}", have)
+    if have < need_credits:
+        recovered = await recover_credits(min_need=need_credits)
+        if recovered is not None:
+            have = recovered
+            logger.info("media: после разблокировки кредитов {:.0f}", have)
 
     if have < need_credits:
         raise NoCreditsError(
@@ -160,14 +237,14 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
         )
     # Хватает, но впритык: предупреждаем заранее, а не после остановки.
     if have - need_credits < need_credits * 0.25:
-        return (f"⚠️ Кредитов хватит впритык: есть {have:.0f}, на {what} уйдёт "
-                f"около {need_credits:.0f}. Стоит пополнить счёт.")
+        return (
+            f"⚠️ Кредитов хватит впритык: есть {have:.0f}, на {what} уйдёт "
+            f"около {need_credits:.0f}. Стоит пополнить счёт."
+        )
     return ""
 
 
-async def image(
-    prompt: str, *, aspect: str = "16:9", refs: list[bytes] | None = None
-) -> bytes:
+async def image(prompt: str, *, aspect: str = "16:9", refs: list[bytes] | None = None) -> bytes:
     last: Exception | None = None
     for name in _order():
         try:
@@ -176,6 +253,20 @@ async def image(
         except Exception as exc:  # noqa: BLE001 — падение провайдера не должно ронять ролик
             last = exc
             logger.warning("media: кадр у {} не вышел — {}", name, str(exc)[:160])
+            if name == "higgsfield" and _looks_like_no_credits(exc):
+                # Деньги кончились посреди съёмки: preflight считал смету на
+                # старте, но параллельные задачи едят тот же счёт. Дожимаем до
+                # автопополнения и повторяем, а не роняем полусобранный ролик.
+                recovered = await recover_credits(min_need=_NUDGE_FRAME_CREDITS)
+                if recovered is not None:
+                    try:
+                        async with _IMAGE:
+                            return await higgsfield_mcp.image(prompt, aspect=aspect, refs=refs)
+                    except Exception as retry_exc:  # noqa: BLE001
+                        last = retry_exc
+                        logger.warning(
+                            "media: кадр после автопополнения не вышел — {}", str(retry_exc)[:160]
+                        )
     raise RuntimeError(f"кадр не получен ни у одного провайдера: {last}")
 
 
@@ -187,9 +278,28 @@ async def animate(
         try:
             async with _VIDEO:
                 return await _PROVIDERS[name][1](
-                    still, prompt, duration=duration, negative=negative,
+                    still,
+                    prompt,
+                    duration=duration,
+                    negative=negative,
                 )
         except Exception as exc:  # noqa: BLE001
             last = exc
             logger.warning("media: оживление у {} не вышло — {}", name, str(exc)[:160])
+            if name == "higgsfield" and _looks_like_no_credits(exc):
+                recovered = await recover_credits(min_need=settings.story_credits_per_shot)
+                if recovered is not None:
+                    try:
+                        async with _VIDEO:
+                            return await higgsfield_mcp.animate(
+                                still,
+                                prompt,
+                                duration=duration,
+                            )
+                    except Exception as retry_exc:  # noqa: BLE001
+                        last = retry_exc
+                        logger.warning(
+                            "media: оживление после автопополнения не вышло — {}",
+                            str(retry_exc)[:160],
+                        )
     raise RuntimeError(f"оживление не получено ни у одного провайдера: {last}")
