@@ -30,8 +30,10 @@ class Voice:
 
 
 CATALOG: tuple[Voice, ...] = (
-    # Голос владельца: героя в кадре играет мужчина южной внешности с густой
-    # бородой, и заказчик выбрал под него говор с южным акцентом (15.08).
+    # Говор с южным акцентом, выбранный заказчиком 15.08 под бородатого героя
+    # южной внешности. 28.08 заказчик передумал: владелец говорит голосом Denis
+    # (пин в .env, ELEVENLABS_VOICE_ID_PARTNER), а Gogi остаётся запасным на
+    # случай, если южный говор понадобится снова.
     Voice("XNrB7jz2HCkpU5yK08kP", "Gogi", "male", "old", "calm", True, "south"),
     Voice("xdADm9fX0hNasTe0AGW0", "Alex Diachenko", "male", "old", "calm", True),
     Voice("rQOBu7YxCDxGiFdTm28w", "Artem Lebedev", "male", "middle", "lively", True),
