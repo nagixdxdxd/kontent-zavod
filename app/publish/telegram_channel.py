@@ -5,6 +5,7 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -406,12 +407,32 @@ async def publish_split_to_channel(bot: Bot, task_id: int, num_parts: int) -> No
 async def subscribe_publish_loop(bot: Bot, stop_event: asyncio.Event) -> None:
     """Background task: subscribe to PUBLISH_CHANNEL and publish on each event."""
     r = redis_async.from_url(settings.redis_url)
-    pubsub = r.pubsub()
-    await pubsub.subscribe(PUBLISH_CHANNEL)
-    logger.info("publish_subscriber: listening on {}", PUBLISH_CHANNEL)
+    pubsub = None
+    last_ping = 0.0
     try:
         while not stop_event.is_set():
-            msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            # Та же ловушка, что в subscribe_progress_loop: мёртвая подписка
+            # выглядит как «всё тихо», а сообщения улетают в никуда.
+            if pubsub is None:
+                pubsub = r.pubsub()
+                await pubsub.subscribe(PUBLISH_CHANNEL)
+                logger.info("publish_subscriber: listening on {}", PUBLISH_CHANNEL)
+                last_ping = time.monotonic()
+            try:
+                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                if time.monotonic() - last_ping > 30:
+                    await pubsub.ping()
+                    last_ping = time.monotonic()
+            except Exception as exc:
+                logger.warning("publish_subscriber: подписка оборвалась ({}), "
+                               "переподключаюсь", str(exc)[:120])
+                try:
+                    await pubsub.aclose()
+                except Exception:
+                    pass
+                pubsub = None
+                await asyncio.sleep(2)
+                continue
             if msg is None:
                 continue
             if msg.get("type") != "message":
@@ -427,6 +448,10 @@ async def subscribe_publish_loop(bot: Bot, stop_event: asyncio.Event) -> None:
             except Exception:
                 logger.exception("publish_subscriber: failed to handle message {}", msg)
     finally:
-        await pubsub.unsubscribe(PUBLISH_CHANNEL)
-        await pubsub.aclose()
+        if pubsub is not None:
+            try:
+                await pubsub.unsubscribe(PUBLISH_CHANNEL)
+            except Exception:
+                pass
+            await pubsub.aclose()
         await r.aclose()

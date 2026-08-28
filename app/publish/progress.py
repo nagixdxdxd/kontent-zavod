@@ -190,12 +190,36 @@ async def _send_video(bot: Bot, chat_id: int, task_id: int, caption: str) -> Non
 
 async def subscribe_progress_loop(bot: Bot, stop_event: asyncio.Event) -> None:
     r = redis_async.from_url(settings.redis_url)
-    pubsub = r.pubsub()
-    await pubsub.subscribe(PROGRESS_CHANNEL)
-    logger.info("progress: слушаю {}", PROGRESS_CHANNEL)
+    pubsub = None
+    last_ping = 0.0
     try:
         while not stop_event.is_set():
-            msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            # Подписка обязана жить вечно. 28.08 поймали: задача-цикл умерла на
+            # старте, соединение осталось висеть — редис честно доставлял
+            # сообщения в сокет, который никто не читал, и заказчик не получил
+            # ни прогресса, ни готового ролика. Поэтому любой сбой чтения и
+            # молчаливый полуоткрытый сокет (ловим периодическим ping) ведут к
+            # переподключению, а не к тихой смерти цикла.
+            if pubsub is None:
+                pubsub = r.pubsub()
+                await pubsub.subscribe(PROGRESS_CHANNEL)
+                logger.info("progress: слушаю {}", PROGRESS_CHANNEL)
+                last_ping = time.monotonic()
+            try:
+                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                if time.monotonic() - last_ping > 30:
+                    await pubsub.ping()
+                    last_ping = time.monotonic()
+            except Exception as exc:
+                logger.warning("progress: подписка оборвалась ({}), переподключаюсь",
+                               str(exc)[:120])
+                try:
+                    await pubsub.aclose()
+                except Exception:
+                    pass
+                pubsub = None
+                await asyncio.sleep(2)
+                continue
             if msg is None or msg.get("type") != "message":
                 continue
             try:
@@ -206,6 +230,10 @@ async def subscribe_progress_loop(bot: Bot, stop_event: asyncio.Event) -> None:
             except Exception:
                 logger.exception("progress: не смог отправить {}", msg)
     finally:
-        await pubsub.unsubscribe(PROGRESS_CHANNEL)
-        await pubsub.aclose()
+        if pubsub is not None:
+            try:
+                await pubsub.unsubscribe(PROGRESS_CHANNEL)
+            except Exception:
+                pass
+            await pubsub.aclose()
         await r.aclose()
