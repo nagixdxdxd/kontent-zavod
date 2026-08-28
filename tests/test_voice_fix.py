@@ -8,10 +8,17 @@ from __future__ import annotations
 from app.voice_text import for_speech
 
 
+# Структурные проверки (тире, кавычки, жаргон) не зависят от меток ударений —
+# снимаем их перед сравнением. Метки проверяет tests/test_stress.py.
+def _plain(text: str) -> str:
+    return text.replace("́", "")
+
+
 def test_jargon_replaced() -> None:
     """«Прокур» синтез коверкает — заказчик услышал это на 0:14 и 1:12."""
-    assert "прокур" not in for_speech("Либо прокур, и ты фиксируешь дату.").lower()
-    assert "пробный вечер" in for_speech("Либо прокур, и ты фиксируешь дату.").lower()
+    got = _plain(for_speech("Либо прокур, и ты фиксируешь дату.")).lower()
+    assert "прокур" not in got
+    assert "пробный вечер" in got
 
 
 def test_stress_added_to_margin() -> None:
@@ -21,26 +28,31 @@ def test_stress_added_to_margin() -> None:
 
 def test_dash_before_eto_becomes_sentence() -> None:
     """На тире синтез делает обрыв: 0:41 и 1:22 — ровно такие места."""
-    got = for_speech("Вторая — это маржа в рублях.")
+    got = _plain(for_speech("Вторая — это маржа в рублях."))
     assert "—" not in got
     assert "Вторая. Это" in got
 
 
 def test_quotes_around_word_removed() -> None:
     """В кавычках синтез запнулся и повторил слово: «дорого» на 0:50 и 0:51."""
-    got = for_speech('Главное возражение — «дорого».')
+    got = _plain(for_speech('Главное возражение — «дорого».'))
     assert "«" not in got and "»" not in got
     assert "дорого" in got
 
 
 def test_hyphen_inside_word_kept() -> None:
     """Дефис в слове — не тире, трогать нельзя."""
-    assert "Три-четыре" in for_speech("Три-четыре чаши для постоянных гостей.")
+    assert "Три-четыре" in _plain(for_speech("Три-четыре чаши для постоянных гостей."))
 
 
-def test_plain_text_untouched() -> None:
+def test_plain_text_gets_only_stress_marks() -> None:
+    """Чистый текст не ломается: единственная правка — метки ударений U+0301
+    от app/stress.py (заказчик 20.08: «нужно поработать с ударениями»)."""
     clean = "Покажи одну банку. Открой её. Дай понюхать."
-    assert for_speech(clean) == clean
+    got = for_speech(clean)
+    assert got == "Покажи́ одну́ ба́нку. Откро́й её. Дай поню́хать."
+    # Сняв метки, получаем ровно исходный текст — буквы не тронуты.
+    assert got.replace("́", "") == clean
 
 
 def test_product_scale_is_added_to_product_shots() -> None:
@@ -84,6 +96,7 @@ def test_marginality_gets_its_stress() -> None:
     """
     from app.voice_text import for_speech
 
-    assert for_speech("Считаем маржинальность стола.") == "Считаем маржина́льность стола."
+    # Остальные слова тоже получают метки — их ставит app/stress.py по словарю.
+    assert for_speech("Считаем маржинальность стола.") == "Счита́ем маржина́льность стола́."
     assert "маржина́льности" in for_speech("Дело в маржинальности, а не в цене.")
     assert for_speech("Маржинальность важна.").startswith("Маржина́льность")

@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     scriptwriter_model: str = "anthropic/claude-sonnet-4.5"
 
     elevenlabs_api_key: str = ""
+    # Расстановка ударений (U+0301) в тексте перед синтезом — app/stress.py.
+    # Заказчик 20.08: «нужно поработать с ударениями». Флаг — аварийный
+    # выключатель, если метки вдруг начнут мешать голосу, а не помогать.
+    voice_stress_marks: bool = True
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
