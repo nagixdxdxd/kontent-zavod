@@ -86,20 +86,32 @@ CHARACTERS = {
               "спокойный владелец кальянной"),
 }
 
+# Молчащий: рот закрыт — иначе говорят оба, — но живой. Прежняя редакция
+# запрещала ему заодно и мимику, и он выходил восковой фигурой; заказчик просил
+# естественности, поэтому реакция разрешена вся, кроме речи.
 _LISTEN = (
-    "The other man LISTENS IN SILENCE: his mouth stays CLOSED the whole time, he does not "
-    "speak, does not smile, only small nods, blinks and a calm attentive look at his companion."
+    "The other man LISTENS IN SILENCE: his lips stay CLOSED, he does not say a word, but he "
+    "reacts like a real person — unhurried breathing, natural blinks, small nods, a brief "
+    "raise of the eyebrows, his gaze drifting between his companion and the table, a slow "
+    "shift of his weight on the couch, hands resting naturally."
 )
+# Камера стоит намертво: от этого зависит и склейка сцен, и сведение цвета по
+# опорным рамкам. Всё остальное живёт — иначе кадр читается как фотография.
 _STAGE = (
     "Both men keep their faces toward the camera, mouths visible to the lens, they glance at "
-    "each other only with their eyes. The black tin on the table stays completely still, nobody "
-    "touches it. Hookah smoke drifts, guests move slightly in the background. Locked-off tripod, "
-    "static camera, one continuous shot."
+    "each other only with their eyes. They behave like real people in an unhurried evening "
+    "conversation: relaxed posture, easy natural gestures, weight shifting on the couch, "
+    "shoulders rising with breath, unforced facial expressions. The black tin on the table "
+    "stays completely still, nobody touches it. Hookah smoke drifts, guests talk and move in "
+    "the background. Locked-off tripod, static camera, one continuous shot, documentary "
+    "realism, natural skin texture and lighting."
 )
 _NEG = (
-    "both men talking, listener talking, listener open mouth, listener smiling, laughing, "
-    "profile, head turned away, looking down, hands over face, camera pan, zoom, cut, "
-    "scene change, framing change, hand near the tin, open tin, tin moving, tin lifted"
+    "both men talking, listener talking, listener open mouth, laughing, "
+    "profile, head turned away, looking down, hands over face, camera pan, zoom, push-in, "
+    "dolly, cut, scene change, framing change, hand near the tin, open tin, tin moving, "
+    "tin lifted, stiff frozen posture, mannequin, waxwork, robotic movement, motionless "
+    "bodies, blank stare, plastic skin, uncanny"
 )
 
 
@@ -356,39 +368,61 @@ async def _compose(
     return dest
 
 
-async def _yavg(src: Path) -> float:
-    """Средняя яркость кадра — по ней ловим сползание картинки."""
-    out = await run_checked(
-        "ffmpeg", "-v", "error", "-i", str(src), "-vf",
-        "signalstats,metadata=print:file=-", "-frames:v", "1", "-f", "null", "-",
-    )
-    text = out if isinstance(out, str) else ""
-    for line in text.splitlines():
-        if "lavfi.signalstats.YAVG=" in line:
-            return float(line.strip().split("=")[1])
-    return 0.0
+# Опорные участки мастер-кадра, по которым сверяется цвет: стол с банкой и
+# два подлокотника. Люди и дым туда не попадают, поэтому изменение статистики
+# в этих рамках — это уход картинки, а не игра актёров.
+_ANCHORS: tuple[Box, ...] = ((560, 940, 800, 135), (0, 560, 320, 450), (1650, 560, 270, 450))
+
+
+def _anchor_stats(src: Path) -> tuple[list[float], list[float]]:
+    """Среднее и разброс по каналам в опорных рамках кадра."""
+    import numpy as np
+    from PIL import Image
+
+    img = np.asarray(Image.open(src).convert("RGB").resize(SIZE), dtype=np.float32)
+    parts = [img[y:y + h, x:x + w].reshape(-1, 3) for x, y, w, h in _ANCHORS]
+    pix = np.concatenate(parts, axis=0)
+    return pix.mean(axis=0).tolist(), pix.std(axis=0).tolist()
 
 
 async def _seed(src: Path, dest: Path) -> Path:
-    """Стартовый кадр следующей сцены: хвост + выравнивание яркости по мастеру.
+    """Стартовый кадр следующей сцены: хвост, приведённый к цвету мастера.
 
-    Замер по готовому ролику: от первой сцены к восьмой яркость падала 76.7 →
-    63.7, картинка глохла, а по краям лезли квадраты. Каждый прыжок цепочки
-    отдавал модели уже потемневший кадр, и потери копились. Возвращаем яркость
-    к исходной — дальше по цепочке уходит нормальный кадр, а не выцветший.
+    Цепочка сама по себе копит уход: замер по этому же формату — за четыре
+    секунды сцены средний красный поднимается на 2.4, а перекос R-B на 0.7. На
+    восьми сценах это уже +19 по красному, «палитра меняется с каждой сценой»,
+    на что заказчик и жаловался, когда цепочку включали в прошлый раз.
+
+    Лечится не яркостью, а полным сведением каналов: в опорных рамках (стол,
+    подлокотники — там, где ничего не происходит) считаем среднее и разброс и
+    линейно тянем кадр к мастеру. Копиться нечему: каждый прыжок цепочки
+    отсчитывается от мастера, а не от предыдущего кадра.
     """
     await _tail(src, dest)
-    want, have = await _yavg(MASTER), await _yavg(dest)
-    if not have:
+    try:
+        want_mean, want_std = _anchor_stats(MASTER)
+        have_mean, have_std = _anchor_stats(dest)
+    except Exception as exc:                      # noqa: BLE001 — кадр важнее статистики
+        logger.warning("dialog: цвет стартового кадра не сведён ({})", str(exc)[:80])
         return dest
-    delta = max(-0.15, min(0.15, (want - have) / 255.0))
-    if abs(delta) < 0.01:
+
+    # Усиление зажато: на однотонной рамке разброс бывает почти нулевым, и без
+    # ограничителя кадр разносит в кислоту.
+    gains = [max(0.85, min(1.18, w / h if h > 1e-3 else 1.0))
+             for w, h in zip(want_std, have_std, strict=True)]
+    offsets = [w - g * h for w, g, h in zip(want_mean, gains, have_mean, strict=True)]
+    if all(abs(g - 1.0) < 0.01 and abs(o) < 1.0 for g, o in zip(gains, offsets, strict=True)):
         return dest
+
     fixed = dest.with_name(dest.stem + "_fix.png")
+    lut = ",".join(
+        f"lutrgb={c}='clip(val*{g:.4f}+{o:.2f},0,255)'"
+        for c, g, o in zip("rgb", gains, offsets, strict=True)
+    )
     await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(dest),
-                      "-vf", f"eq=brightness={delta:.4f}", "-frames:v", "1", str(fixed))
-    logger.info("dialog: стартовый кадр выправлен на {:+.3f} (было {:.1f}, надо {:.1f})",
-                delta, have, want)
+                      "-vf", lut, "-frames:v", "1", str(fixed))
+    logger.info("dialog: стартовый кадр сведён к мастеру, усиление {}, сдвиг {}",
+                [round(g, 3) for g in gains], [round(o, 1) for o in offsets])
     return fixed
 
 
