@@ -625,23 +625,44 @@ def _gray(frame):
     return frame @ np.array([0.299, 0.587, 0.114], dtype="float32")
 
 
-def _channels_of(frame) -> tuple[float, float, float, float]:
-    """Средние по красному, зелёному, синему и насыщенность кадра.
+def _light_change(ref, cur) -> list[tuple[float, float]] | None:
+    """Как изменилась ПОДАЧА СВЕТА между двумя кадрами: cur ≈ a·ref + b по каналам.
 
-    Каналы врозь, а не одна яркость: уход по цепочке идёт не поровну — красный
-    поднимается быстрее синего, и картинка теплеет при почти стоящей яркости.
-    По одной яркости этого не видно вовсе.
+    Это единственный замер, который не врёт при живых героях. Среднее по кадру
+    врёт: пока правка держала его неподвижным, сам свет в кадре падал на 10% —
+    герои успевали сменить позу, подменить статистику собой, и «ровное среднее»
+    получалось из потемневшей комнаты и переехавших людей. По областям было
+    видно сразу: лампы −13%, лицо слева −16%.
 
-    Насыщенность считаем как длину вектора цветности в YUV: правка умножает
-    именно её, поэтому такой замер отвечает множителю один в один.
+    Считаем прямую по ВСЕМ пикселям и трижды выбрасываем выбросы: то, что
+    двигалось (герои, дым, гости на фоне), в прямую не попадает — их меньшинство
+    и они дальше всех от неё. Остаётся ровно то, что нужно: во сколько раз
+    комната стала темнее.
     """
     import numpy as np
 
-    r, g, b = frame[:, :, 0], frame[:, :, 1], frame[:, :, 2]
-    u = -0.169 * r - 0.331 * g + 0.500 * b
-    v = 0.500 * r - 0.419 * g - 0.081 * b
-    return (float(r.mean()), float(g.mean()), float(b.mean()),
-            float(np.hypot(u, v).mean()))
+    out: list[tuple[float, float]] = []
+    for c in range(3):
+        x, y = ref[:, :, c].ravel(), cur[:, :, c].ravel()
+        keep = np.ones_like(x, dtype=bool)
+        gain = off = None
+        # Восемь проходов с порогом по МЕДИАННОМУ отклонению. Проверено на
+        # кадре, где комнату затемнили на 12% и заодно закрасили четверть:
+        # три прохода по обычному разбросу дают 0.90 вместо 0.88 — выбросы сами
+        # раздувают порог и остаются внутри. Медиана к ним нечувствительна,
+        # восьми проходов хватает на точное попадание, и при этом в расчёте
+        # остаётся три четверти кадра, а не половина.
+        for _ in range(8):
+            if keep.sum() < 500:
+                return None
+            gain, off = np.polyfit(x[keep], y[keep], 1)
+            res = np.abs(y - (gain * x + off))
+            spread = float(np.median(res[keep])) * 1.4826
+            keep = res < 3.0 * max(spread, 1e-6)
+        if gain is None or gain < 0.5 or gain > 2.0:
+            return None
+        out.append((float(gain), float(off)))
+    return out
 
 
 async def _gray_frame(src: Path, at: float):
@@ -729,32 +750,37 @@ async def _align_framing(scenes: list[Path], work: Path) -> list[Path]:
     return out
 
 
-async def _drift_of(scene: Path) -> tuple[list[tuple[float, float]], float]:
-    """Как уезжает картинка ВНУТРИ сцены — прямыми по времени.
+async def _drift_of(scene: Path, ref) -> tuple[list[tuple[float, float]], float]:
+    """Как уезжает свет ВНУТРИ сцены — прямыми по времени.
 
-    Возвращает прямые (значение в начале, прирост в секунду) для среднего по
-    красному, зелёному, синему и для насыщенности, плюс длительность.
+    Для каждого канала возвращает прямую (поправка в начале сцены, её прирост в
+    секунду) и ещё одну — для сдвига; плюс длительность.
 
     Прямая, а не набор точек: она снимает систематический уход и НЕ гонится за
     движением героев. Именно на этом сгорела прежняя попытка вести правку по
     времени — она повторяла каждый замер, и заказчик видел «тень, которая
     появилась и исчезла».
-
-    Меряем по ВСЕМУ кадру: замер по «неподвижному фону» уже проверяли и
-    отвергли — пятно тёмное и маленькое, ошибка на нём превращается в крупный
-    сдвиг всего кадра.
     """
     dur = (await probe(scene)).duration_sec
-    empty = [(0.0, 0.0)] * 4
-    if dur <= 0:
-        return empty, 0.0
+    empty = [(1.0, 0.0), (0.0, 0.0)] * 3
+    if dur <= 0 or ref is None:
+        return empty, max(0.0, dur)
     step = max(0.4, dur / 12)
-    times, at = [], 0.1
+    times, at = [], 0.05
     while at < dur - 0.05:
         times.append(at)
         at += step
-    frames = [(x, await _rgb_frame(scene, x)) for x in times]
-    marks = [(x, _channels_of(f)) for x, f in frames if f is not None]
+    marks: list[tuple[float, list[float]]] = []
+    for x in times:
+        frame = await _rgb_frame(scene, x)
+        if frame is None:
+            continue
+        light = _light_change(ref, frame)
+        if light is None:
+            continue
+        # Обратная правка: вернуть кадр к подаче света опорного.
+        marks.append((x, [v for gain, off in light
+                          for v in (1.0 / gain, -off / gain)]))
     if len(marks) < 3:
         return empty, dur
 
@@ -770,97 +796,81 @@ async def _drift_of(scene: Path) -> tuple[list[tuple[float, float]], float]:
                                            zip(xs, ys, strict=True)) / var
         return my - slope * mx, slope
 
-    return [line(i) for i in range(4)], dur
+    return [line(i) for i in range(6)], dur
 
 
-def _flatten(have: tuple[list[tuple[float, float]], float],
-             ref: tuple[float, float, float, float]) -> str:
-    """Правка, держащая палитру НЕПОДВИЖНОЙ всю сцену.
+def _flatten(have: tuple[list[tuple[float, float]], float]) -> str:
+    """Правка, держащая свет в кадре НЕПОДВИЖНЫМ всю сцену.
 
-    Одна константа на сцену уход ВНУТРИ сцены не берёт по определению: замер по
-    DIALOG16 — яркость гуляет на 8.8 за ролик, а перекос красного к синему
-    ползёт +13.9 → +18.3, то есть картинка равномерно теплеет. Константа этого
-    не видит: среднее по сцене у неё сходится, а глаз следит за ходом.
+    Одна константа на сцену уход ВНУТРИ сцены не берёт по определению, а замер
+    по среднему кадра не берёт его вовсе: пока среднее стояло, комната темнела
+    на 10%, потому что герои двигались и подменяли статистику собой.
 
-    Ведём правку по времени, но НЕПРЕРЫВНО: множитель и сдвиги — прямые, без
-    окон и ступеней. Прошлый раз по времени вели окнами, и заказчик получил
-    «тень, которая появилась и исчезла»: внутри окна картинка ехала, на границе
-    прыгала. У прямой границ нет, а сама она слишком груба, чтобы погнаться за
-    поднятой рукой.
-
-    Правим КАЖДЫЙ канал отдельно, а не общую яркость: тем же движением
-    выправляется и тон. Прежний отказ от баланса каналов был про константу на
-    сцену — она разводила сцены сильнее, чем сводила; здесь правка следует за
-    самим уходом.
-
-    Считаем и правим в RGB — там же, где идёт замер, — поэтому посчитанный
-    множитель попадает один в один.
+    Правим усиление и сдвиг КАЖДОГО канала — это разом и яркость, и контраст, и
+    тон. Ведём по времени, но НЕПРЕРЫВНО: обе величины прямые, без окон и
+    ступеней. Прошлый отказ от правки по времени был про окна («тень, которая
+    появилась и исчезла»): внутри окна картинка ехала, на границе прыгала. У
+    прямой границ нет, а сама она слишком груба, чтобы погнаться за поднятой
+    рукой.
     """
     lines, dur = have
-    if dur <= 0 or not lines[0][0]:
+    if dur <= 0 or len(lines) < 6:
         return ""
 
-    def at(i: int, x: float) -> float:
-        return lines[i][0] + lines[i][1] * x
+    parts: list[tuple[float, float, float, float]] = []
+    for c in range(3):
+        (g_a, g_k), (o_a, o_k) = lines[c * 2], lines[c * 2 + 1]
 
-    def pair(fn) -> tuple[float, float]:
-        a, b = fn(0.0), fn(dur)
-        return a, (b - a) / dur
+        def ends(base: float, slope: float, lo: float, hi: float) -> tuple[float, float]:
+            first = max(lo, min(hi, base))
+            last = max(lo, min(hi, base + slope * dur))
+            return first, (last - first) / dur
 
-    # Насыщенность — общий множитель вокруг серого; серое он не двигает,
-    # поэтому сдвиги каналов считаются уже с его учётом и не спорят с ним.
-    k0, k1 = pair(lambda x: max(0.85, min(1.15, ref[3] / at(3, x))) if at(3, x) > 1e-3 else 1.0)
+        g0, g1 = ends(g_a, g_k, 0.80, 1.40)
+        o0, o1 = ends(o_a, o_k, -25.0, 25.0)
+        parts.append((g0, g1, o0, o1))
 
-    def shift(c: int):
-        def value(x: float) -> float:
-            k = k0 + k1 * x
-            grey = 0.299 * at(0, x) + 0.587 * at(1, x) + 0.114 * at(2, x)
-            return max(-25.0, min(25.0, ref[c] - (grey * (1 - k) + k * at(c, x))))
-        return pair(value)
-
-    shifts = [shift(c) for c in range(3)]
-    if (abs(k0 - 1) < 0.01 and abs(k1 * dur) < 0.01
-            and all(abs(a) < 1.5 and abs(b * dur) < 1.0 for a, b in shifts)):
+    if all(abs(g0 - 1) < 0.01 and abs(g1 * dur) < 0.01
+           and abs(o0) < 1.5 and abs(o1 * dur) < 1.0
+           for g0, g1, o0, o1 in parts):
         return ""
 
-    k = f"({k0:.5f}{k1:+.5f}*T)"
-    grey = "(0.299*r(X,Y)+0.587*g(X,Y)+0.114*b(X,Y))"
     return "format=rgb24,geq=" + ":".join(
-        f"{c}='clip({grey}*(1-{k})+{k}*{c}(X,Y)+({a:.3f}{b:+.3f}*T),0,255)'"
-        for c, (a, b) in zip("rgb", shifts, strict=True)
+        f"{c}='clip({ch}(X,Y)*({g0:.5f}{g1:+.5f}*T)+({o0:.3f}{o1:+.3f}*T),0,255)'"
+        for c, ch, (g0, g1, o0, o1) in zip("rgb", "rgb", parts, strict=True)
     ) + ",format=yuv420p"
 
 
 async def _to_one_palette(scenes: list[Path], work: Path) -> list[Path]:
-    """Одна палитра на весь ролик: все сцены равняются на ПЕРВЫЙ кадр первой.
+    """Один свет на весь ролик: все сцены равняются на ПЕРВЫЙ кадр первой.
 
     Заказчик сформулировал так: настройки должны быть те же, что на первом
-    кадре. Опора именно первая сцена, а не «средняя по ролику»: она ближе всех
-    к мастер-кадру, дальше по цепочке картинка только уходит, и равнять на
-    середину значит тащить хорошее начало вслед за испорченным концом.
+    кадре. Опора именно первый кадр, а не средняя по первой сцене: в среднюю
+    уже замешана половина собственного ухода первой сцены.
 
-    Каждую сцену меряем в нескольких точках и приводим к опоре ВСЮ её длину, а
-    не в среднем: одна константа на сцену уход ВНУТРИ сцены не убирает — на
-    DIALOG16 картинка ехала и после неё.
+    Правим не «палитру вообще», а измеримую вещь — во сколько раз изменилась
+    подача света относительно опорного кадра, — и держим её на единице всю
+    длину каждой сцены.
     """
-    stats = [await _drift_of(scene) for scene in scenes]
-
-    # Опора — НАЧАЛО первой сцены: буквально «как на первом кадре», как просил
-    # заказчик. Средняя по первой сцене на эту роль не годится — в неё уже
-    # замешана половина собственного ухода первой сцены.
-    ref = tuple(line[0] for line in stats[0][0]) if stats else (0.0,) * 4
-    if not ref[0]:
+    ref = await _rgb_frame(scenes[0], 0.05) if scenes else None
+    if ref is None:
         return scenes
-    logger.info("dialog: равняю на начало первой сцены — R{:.1f} G{:.1f} B{:.1f}, "
-                "насыщенность {:.1f}", *ref)
+    stats = [await _drift_of(scene, ref) for scene in scenes]
 
     sharp = [await _sharpness(scene, 0.5) for scene in scenes]
     want = sharp[0] if sharp else 0.0
 
+    def _span(st) -> tuple[float, float]:
+        """Во сколько раз сцена темнее опоры — в начале и в конце."""
+        lines, dur = st
+        gains = [(lines[c * 2][0], lines[c * 2][0] + lines[c * 2][1] * dur)
+                 for c in range(3)]
+        return (sum(a for a, _ in gains) / 3, sum(b for _, b in gains) / 3)
+
     fixed: list[Path] = []
     for i, scene in enumerate(scenes):
         crisp = _unsharp_for(sharp[i], want)
-        grade, dest = _flatten(stats[i], ref), work / f"even_{i:02d}.mp4"
+        grade, dest = _flatten(stats[i]), work / f"even_{i:02d}.mp4"
         if not grade and not crisp:
             fixed.append(scene)
             continue
@@ -870,26 +880,18 @@ async def _to_one_palette(scenes: list[Path], work: Path) -> list[Path]:
             "-c:v", "libx264", "-crf", "16", "-preset", "medium",
             "-pix_fmt", "yuv420p", "-an", str(dest),
         )
-        # Проверяем не среднее, а КОНЦЫ: править надо было именно уход, и
-        # среднее его прячет — оно совпадёт с опорой и у ровной сцены, и у той,
-        # что уехала вверх ровно настолько же, насколько провалилась вниз.
-        # Тон смотрим по перекосу красного к синему: именно он и теплел.
-        def _ends(st):
-            lines, dur = st
-            warm = [lines[0][0] - lines[2][0],
-                    (lines[0][0] + lines[0][1] * dur) - (lines[2][0] + lines[2][1] * dur)]
-            return lines[0][0], lines[0][0] + lines[0][1] * dur, warm
-
-        was_a, was_b, was_warm = _ends(stats[i])
-        now_a, now_b, now_warm = _ends(await _drift_of(dest))
-        logger.info("dialog: сцена {:02d} — {}{} → красный {:.1f}→{:.1f}, "
-                    "тон {:+.1f}→{:+.1f} (было {:.1f}→{:.1f} и {:+.1f}→{:+.1f}; "
-                    "надо {:.1f} и {:+.1f} без хода)",
+        # Проверяем КОНЦЫ, а не среднее: править надо было именно ход, а среднее
+        # его прячет — оно сойдётся и у ровной сцены, и у той, что уехала вверх
+        # ровно настолько, насколько провалилась вниз. Единица значит «света
+        # столько же, сколько на первом кадре».
+        was = _span(stats[i])
+        now = _span(await _drift_of(dest, ref))
+        logger.info("dialog: сцена {:02d} — {}{} → свет {:.3f}→{:.3f} "
+                    "(было {:.3f}→{:.3f}, надо 1.000 без хода)",
                     i, "выровнена" if grade else "как в первой",
                     ("" if not crisp else
                      ", приглушение хруста" if "-" in crisp else ", подкрутка резкости"),
-                    now_a, now_b, *now_warm, was_a, was_b, *was_warm,
-                    ref[0], ref[0] - ref[2])
+                    1 / now[0], 1 / now[1], 1 / was[0], 1 / was[1])
         fixed.append(dest)
     return fixed
 

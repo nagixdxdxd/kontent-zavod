@@ -1,67 +1,82 @@
-"""Выравнивание палитры обязано быть ОСТОРОЖНЫМ.
+"""Выравнивание света обязано быть и ТОЧНЫМ, и ОСТОРОЖНЫМ.
 
-Дважды подряд «улучшение» палитры делало заказчику хуже: правка, ведомая по
-времени ОКНАМИ, давала «тень, которая появилась и исчезла», а погоня за
-контрастом темнила поздние сцены на шесть единиц.
+Трижды подряд «улучшение» палитры делало заказчику хуже:
+  · правка по времени ОКНАМИ давала «тень, которая появилась и исчезла»;
+  · погоня за контрастом темнила поздние сцены на шесть единиц;
+  · замер по СРЕДНЕМУ кадра держал среднее неподвижным, а комната за ролик
+    темнела на 10% — герои двигались и подменяли статистику собой.
 
-Отсюда нынешний вид правки: она идёт по времени — иначе уход ВНУТРИ сцены не
-убрать, — но непрерывной прямой, у которой нет ни окон, ни ступеней, и которая
-слишком груба, чтобы погнаться за поднятой рукой. Здесь проверяется и её
-действие, и её сдержанность.
+Отсюда нынешний вид правки: величина замера — во сколько раз изменилась подача
+света относительно первого кадра (её движение героев не сбивает), а ведётся
+правка непрерывной прямой, у которой нет ни окон, ни ступеней, и которая
+слишком груба, чтобы погнаться за поднятой рукой.
 """
 from __future__ import annotations
 
 import re
 
-from app.pipelines.dialog import _flatten
+import numpy as np
 
-# Прямые (значение в начале, прирост в секунду) для R, G, B и насыщенности.
-REF = (78.0, 74.0, 64.0, 11.7)
+from app.pipelines.dialog import _flatten, _light_change
+
 DUR = 4.0
 
 
-def _still(r: float, g: float, b: float, sat: float):
-    """Сцена, стоящая на месте: все четыре прямые горизонтальны."""
-    return [(r, 0.0), (g, 0.0), (b, 0.0), (sat, 0.0)], DUR
+def _lines(gain: float, gain_per_sec: float = 0.0,
+           off: float = 0.0, off_per_sec: float = 0.0):
+    """Сцена, где поправка одинакова по всем каналам."""
+    return [(gain, gain_per_sec), (off, off_per_sec)] * 3, DUR
 
 
-def _slopes(grade: str, channel: str) -> tuple[float, float]:
-    """Сдвиг канала в начале сцены и его прирост в секунду."""
-    # Сдвиг — ПОСЛЕДНЕЕ слагаемое перед ограничителем: раньше в выражении стоит
-    # такая же скобка у множителя насыщенности, и без якоря ловится она.
-    body = re.search(rf"{channel}='clip\(.*?\+\((-?[\d.]+)([+-][\d.]+)\*T\),0,255\)", grade)
-    assert body, grade
-    return float(body.group(1)), float(body.group(2))
+def _terms(grade: str, channel: str) -> tuple[float, float, float, float]:
+    """(усиление в начале, его прирост, сдвиг в начале, его прирост)."""
+    m = re.search(rf"{channel}='clip\({channel}\(X,Y\)\*\((-?[\d.]+)([+-][\d.]+)\*T\)"
+                  rf"\+\((-?[\d.]+)([+-][\d.]+)\*T\),0,255\)'", grade)
+    assert m, grade
+    return tuple(float(g) for g in m.groups())
+
+
+def test_light_change_ignores_moving_people() -> None:
+    """Замер обязан видеть свет, а не содержимое кадра.
+
+    Комнату затемняем на 12% и поверх этого закрашиваем четверть кадра — как
+    если бы герой сменил позу. Замер должен вернуть именно 0.88.
+    """
+    rng = np.random.default_rng(7)
+    ref = rng.uniform(10, 240, size=(180, 320, 3)).astype("float32")
+    cur = ref * 0.88
+    cur[:, :80] = 5.0                     # четверть кадра «занял» герой
+    gains = [g for g, _ in _light_change(ref, cur)]
+    assert all(abs(g - 0.88) < 0.02 for g in gains), gains
 
 
 def test_still_scene_is_left_alone() -> None:
-    """Сцена почти как опорная и никуда не едет — не трогаем вовсе."""
-    assert _flatten(_still(78.3, 74.2, 64.1, 11.75), REF) == ""
+    """Свет стоит на месте — не трогаем вовсе."""
+    assert _flatten(_lines(1.002)) == ""
 
 
-def test_drifting_scene_is_flattened() -> None:
-    """Уход внутри сцены гасится: правка на концах разная и смотрит против него.
+def test_drift_is_flattened() -> None:
+    """Уход внутри сцены гасится: поправка на концах разная и смотрит против него.
 
     Это то, чего константа на сцену не умеет в принципе, а заказчик видит как
     «цветокор меняется».
     """
-    drifting = ([(78.0, 1.2), (74.0, 1.0), (64.0, 0.7), (11.7, 0.05)], DUR)
-    grade = _flatten(drifting, REF)
+    grade = _flatten(_lines(1.0, 0.03))
     assert "geq=" in grade
-    start, per_sec = _slopes(grade, "r")
-    assert abs(start) < 1.0                    # начало сцены уже на опоре
-    assert per_sec < -0.5                      # а уход вверх гасится вниз
+    gain, per_sec, _, _ = _terms(grade, "r")
+    assert abs(gain - 1.0) < 0.01
+    assert per_sec > 0.02                 # сцена темнеет — поправка растёт
 
 
-def test_warm_drift_is_held_by_channel() -> None:
-    """Красный уезжает быстрее синего — правка обязана развести их по-разному.
+def test_channels_are_held_apart() -> None:
+    """Каналы уезжают неодинаково, и правка обязана развести их.
 
-    Именно этот перекос и читается как «картинка теплеет»: на DIALOG16 он полз
-    +13.9 → +18.3 при почти стоящей яркости, и общей яркостью его не берут.
+    Именно неравный уход и читается как «картинка теплеет»: на DIALOG16 свет
+    падал 0.897 по красному против 0.916 по зелёному.
     """
-    warming = ([(78.0, 1.5), (74.0, 0.6), (64.0, 0.2), (11.7, 0.0)], DUR)
-    grade = _flatten(warming, REF)
-    assert _slopes(grade, "r")[1] < _slopes(grade, "b")[1] - 0.1
+    lines = [(1.0, 0.04), (0.0, 0.0), (1.0, 0.01), (0.0, 0.0), (1.0, 0.0), (0.0, 0.0)]
+    grade = _flatten((lines, DUR))
+    assert _terms(grade, "r")[1] > _terms(grade, "g")[1] > _terms(grade, "b")[1]
 
 
 def test_correction_never_swings_hard() -> None:
@@ -70,15 +85,15 @@ def test_correction_never_swings_hard() -> None:
     Без потолка правка гонится за случайным кадром и уводит сцену дальше, чем
     та отклонилась: так размах по началам сцен вырос 4.9 → 13.0.
     """
-    grade = _flatten(_still(160.0, 150.0, 130.0, 24.0), REF)
+    grade = _flatten(_lines(2.5, 1.0, 90.0, 10.0))
     for channel in "rgb":
-        start, per_sec = _slopes(grade, channel)
-        assert abs(start) <= 25.0
-        assert abs(start + per_sec * DUR) <= 25.0
-    k = float(re.search(r"\(1-\((-?[\d.]+)", grade).group(1))
-    assert 0.85 <= k <= 1.15
+        gain, gain_k, off, off_k = _terms(grade, channel)
+        assert 0.80 <= gain <= 1.40
+        assert 0.80 <= gain + gain_k * DUR <= 1.40
+        assert abs(off) <= 25.0
+        assert abs(off + off_k * DUR) <= 25.0
 
 
 def test_dead_scene_is_skipped() -> None:
-    assert _flatten(([(0.0, 0.0)] * 4, DUR), REF) == ""
-    assert _flatten(([(78.0, 0.0)] * 4, 0.0), REF) == ""
+    assert _flatten(([(1.0, 0.0), (0.0, 0.0)] * 3, 0.0)) == ""
+    assert _flatten(([(1.0, 0.0)], DUR)) == ""
