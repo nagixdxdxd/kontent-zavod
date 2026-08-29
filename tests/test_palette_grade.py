@@ -1,41 +1,67 @@
 """Выравнивание палитры обязано быть ОСТОРОЖНЫМ.
 
 Дважды подряд «улучшение» палитры делало заказчику хуже: правка, ведомая по
-времени, давала «тень, которая появилась и исчезла», а погоня за контрастом
-темнила поздние сцены на шесть единиц и разводила их сильнее, чем они
-расходились в исходнике. Материал у модели ровный сам по себе, поэтому здесь
-проверяется не сила правки, а её сдержанность.
+времени ОКНАМИ, давала «тень, которая появилась и исчезла», а погоня за
+контрастом темнила поздние сцены на шесть единиц.
+
+Отсюда нынешний вид правки: она идёт по времени — иначе уход ВНУТРИ сцены не
+убрать, — но непрерывной прямой, у которой нет ни окон, ни ступеней, и которая
+слишком груба, чтобы погнаться за поднятой рукой. Здесь проверяется и её
+действие, и её сдержанность.
 """
 from __future__ import annotations
 
-from app.pipelines.dialog import _grade
+import re
 
-REF = (57.0, 25.0)        # яркость и насыщенность первой сцены
+from app.pipelines.dialog import _flatten
 
-
-def test_close_enough_is_left_alone() -> None:
-    """Сцена почти как опорная — не трогаем вовсе."""
-    assert _grade((57.4, 25.1), REF) == ""
-
-
-def test_darkened_scene_is_lifted() -> None:
-    grade = _grade((48.0, 25.0), REF)
-    assert "brightness=" in grade
-    assert float(grade.split("brightness=")[1].split(":")[0]) > 0
+# Прямые (значение в начале, прирост в секунду) для R, G, B и насыщенности.
+REF = (78.0, 74.0, 64.0, 11.7)
+DUR = 4.0
 
 
-def test_saturation_creep_is_pulled_back() -> None:
-    """Насыщенность и есть то, что уходит по цепочке: она наливается на 10%.
+def _still(r: float, g: float, b: float, sat: float):
+    """Сцена, стоящая на месте: все четыре прямые горизонтальны."""
+    return [(r, 0.0), (g, 0.0), (b, 0.0), (sat, 0.0)], DUR
 
-    Правка идёт матрицей смешивания каналов, поэтому проверяем её действие, а
-    не текст: серое остаётся серым, а цветное слабеет.
+
+def _slopes(grade: str, channel: str) -> tuple[float, float]:
+    """Сдвиг канала в начале сцены и его прирост в секунду."""
+    # Сдвиг — ПОСЛЕДНЕЕ слагаемое перед ограничителем: раньше в выражении стоит
+    # такая же скобка у множителя насыщенности, и без якоря ловится она.
+    body = re.search(rf"{channel}='clip\(.*?\+\((-?[\d.]+)([+-][\d.]+)\*T\),0,255\)", grade)
+    assert body, grade
+    return float(body.group(1)), float(body.group(2))
+
+
+def test_still_scene_is_left_alone() -> None:
+    """Сцена почти как опорная и никуда не едет — не трогаем вовсе."""
+    assert _flatten(_still(78.3, 74.2, 64.1, 11.75), REF) == ""
+
+
+def test_drifting_scene_is_flattened() -> None:
+    """Уход внутри сцены гасится: правка на концах разная и смотрит против него.
+
+    Это то, чего константа на сцену не умеет в принципе, а заказчик видит как
+    «цветокор меняется».
     """
-    grade = _grade((57.0, 27.8), REF)
-    assert "colorchannelmixer" in grade
-    cells = {p.split("=")[0]: float(p.split("=")[1])
-             for p in grade.split("colorchannelmixer=")[1].split(":")}
-    assert 0.85 <= cells["rr"] < 1.0
-    assert abs(sum(cells[k] for k in ("rr", "rg", "rb")) - 1) < 1e-6
+    drifting = ([(78.0, 1.2), (74.0, 1.0), (64.0, 0.7), (11.7, 0.05)], DUR)
+    grade = _flatten(drifting, REF)
+    assert "geq=" in grade
+    start, per_sec = _slopes(grade, "r")
+    assert abs(start) < 1.0                    # начало сцены уже на опоре
+    assert per_sec < -0.5                      # а уход вверх гасится вниз
+
+
+def test_warm_drift_is_held_by_channel() -> None:
+    """Красный уезжает быстрее синего — правка обязана развести их по-разному.
+
+    Именно этот перекос и читается как «картинка теплеет»: на DIALOG16 он полз
+    +13.9 → +18.3 при почти стоящей яркости, и общей яркостью его не берут.
+    """
+    warming = ([(78.0, 1.5), (74.0, 0.6), (64.0, 0.2), (11.7, 0.0)], DUR)
+    grade = _flatten(warming, REF)
+    assert _slopes(grade, "r")[1] < _slopes(grade, "b")[1] - 0.1
 
 
 def test_correction_never_swings_hard() -> None:
@@ -44,12 +70,15 @@ def test_correction_never_swings_hard() -> None:
     Без потолка правка гонится за случайным кадром и уводит сцену дальше, чем
     та отклонилась: так размах по началам сцен вырос 4.9 → 13.0.
     """
-    grade = _grade((140.0, 60.0), REF)
-    assert abs(float(grade.split("brightness=")[1].split(",")[0])) <= 25 / 255
-    cells = {p.split("=")[0]: float(p.split("=")[1])
-             for p in grade.split("colorchannelmixer=")[1].split(":")}
-    assert cells["rr"] >= 0.85 * 0.701 + 0.299
+    grade = _flatten(_still(160.0, 150.0, 130.0, 24.0), REF)
+    for channel in "rgb":
+        start, per_sec = _slopes(grade, channel)
+        assert abs(start) <= 25.0
+        assert abs(start + per_sec * DUR) <= 25.0
+    k = float(re.search(r"\(1-\((-?[\d.]+)", grade).group(1))
+    assert 0.85 <= k <= 1.15
 
 
 def test_dead_scene_is_skipped() -> None:
-    assert _grade((0.0, 0.0), REF) == ""
+    assert _flatten(([(0.0, 0.0)] * 4, DUR), REF) == ""
+    assert _flatten(([(78.0, 0.0)] * 4, 0.0), REF) == ""
