@@ -348,8 +348,13 @@ SPEECH_MODELS: dict[str, dict[str, Any]] = {
     "seedance_2_0_mini": {"max_sec": 15, "mode": None, "bitrate": True,
                           "resolutions": ("480p", "720p")},
     "seedance_2_5": {"max_sec": 30, "mode": "omni_reference", "bitrate": True},
-    "wan3_0": {"max_sec": 30, "mode": None, "bitrate": False, "thinking": True},
-    "wan3_0_prime": {"max_sec": 30, "mode": None, "bitrate": False, "thinking": True},
+    # Wan отказывается принимать start_image вместе с аудио-референсом
+    # («start_image/end_image cannot be combined with reference media», 422),
+    # поэтому кадр уходит к нему в роли референса, а не стартового.
+    "wan3_0": {"max_sec": 30, "mode": None, "bitrate": False,
+               "image_role": "image_references"},
+    "wan3_0_prime": {"max_sec": 30, "mode": None, "bitrate": False,
+                     "image_role": "image_references"},
     "wan2_7": {"max_sec": 15, "mode": None, "bitrate": False},
 }
 
@@ -405,7 +410,7 @@ async def animate_speaking(still: bytes, audio: bytes, prompt: str, *,
         "resolution": resolution,
         **extra,
         "generate_audio": False,      # звук у нас свой, из ElevenLabs
-        "medias": [{"role": "start_image", "value": img},
+        "medias": [{"role": spec.get("image_role", "start_image"), "value": img},
                    {"role": "audio_references", "value": voice}],
     }, f"речь {duration:.1f}с на {model}")
 
