@@ -320,6 +320,55 @@ def _head_layer(src: int, mask: int, box: Box, lut: str, base: str, out: str,
     )
 
 
+async def _tin_path(seg: Path, work: Path, idx: int) -> tuple[int, int, float, float]:
+    """Где банка в начале плана и куда она едет: (x, y, шаг по x, шаг по y в секунду).
+
+    Банку кладём чистой накладкой с мастер-кадра — мелкую надпись генеративка
+    размывает на любом движении. Пока план был длиной в реплику, банка не
+    успевала уехать и накладка ложилась на место. На плане в двадцать пять
+    секунд успевает: на LESSON05 сгенерированная банка ушла вправо-вверх, а
+    накладка осталась на месте, и в кадре стало ДВЕ банки.
+
+    Поэтому положение ищем на самом клипе в нескольких точках и ведём накладку
+    по прямой. Прямая, а не точное слежение: она снимает уход и не дёргает
+    накладку от промахов поиска на отдельном кадре.
+    """
+    dur = (await probe(seg)).duration_sec
+    x0, y0 = TIN_PATCH[0], TIN_PATCH[1]
+    if dur <= 0:
+        return x0, y0, 0.0, 0.0
+    times = [0.1] + [dur * k / 4 for k in (1, 2, 3)] + [max(0.1, dur - 0.2)]
+    found: list[tuple[float, int, int]] = []
+    for n, at in enumerate(times):
+        shot = work / f"tinframe_{idx:02d}_{n}.png"
+        await run_checked("ffmpeg", "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(seg),
+                          "-frames:v", "1", str(shot))
+        box = locate_head(shot, MASTER, TIN_PATCH, search=180)
+        found.append((at, box[0], box[1]))
+        shot.unlink(missing_ok=True)
+    if len(found) < 3:
+        return x0, y0, 0.0, 0.0
+
+    def line(pick: int) -> tuple[float, float]:
+        xs = [a for a, _, _ in found]
+        ys = [f[pick] for f in found]
+        n = len(xs)
+        mx, my = sum(xs) / n, sum(ys) / n
+        var = sum((x - mx) ** 2 for x in xs)
+        k = 0.0 if var < 1e-6 else sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / var
+        return my - k * mx, k
+
+    (bx, kx), (by, ky) = line(1), line(2)
+    # Уход дальше сотни точек — это промах поиска, а не движение банки.
+    if abs(bx - x0) > 100 or abs(by - y0) > 100:
+        logger.warning("dialog: банка на плане {:02d} найдена в {:.0f}/{:.0f} — "
+                       "слишком далеко от мастера, оставляю на месте", idx, bx, by)
+        return x0, y0, 0.0, 0.0
+    logger.info("dialog: банка на плане {:02d} — старт {:.0f}/{:.0f}, ход {:+.1f}/{:+.1f} "
+                "точек в секунду", idx, bx, by, kx, ky)
+    return int(round(bx)), int(round(by)), kx, ky
+
+
 async def _compose(
     seg: Path, heads: list[tuple[Path, Path, Box]], work: Path, idx: int
 ) -> Path:
@@ -332,15 +381,21 @@ async def _compose(
     if not patch.exists():
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(MASTER), "-vf",
                           f"crop={pw}:{ph}:{px}:{py}", "-frames:v", "1", str(patch))
-    pmask = work / "tin_mask.png"
+    # Маска РАЗМЕРОМ С НАКЛАДКУ, а не с кадр: накладка едет за банкой, и
+    # прибитая к кадру маска ехала бы отдельно от неё.
+    pmask = work / "tin_mask_patch.png"
     if not pmask.exists():
-        feather_mask(pmask, (px, py, pw, ph), blur=12, size=SIZE)
+        feather_mask(pmask, (0, 0, pw, ph), blur=12, size=(pw, ph))
     label = label_png(work / "wto_label.png")
 
     from PIL import Image
 
     lw, lh = Image.open(label).size
-    lx, ly = TIN_LABEL[0] - lw // 2, TIN_LABEL[1] - lh // 2
+    # Надпись держится за банку: её смещение от угла накладки постоянное.
+    lx = TIN_LABEL[0] - lw // 2 - px
+    ly = TIN_LABEL[1] - lh // 2 - py
+
+    tx, ty, vx, vy = await _tin_path(seg, work, idx)
 
     inputs: list[str] = ["-i", str(seg)]
     graph, stage = "", "0:v"
@@ -353,11 +408,14 @@ async def _compose(
         stage = out
     tin, tinmask, lab = 1 + len(heads) * 2, 2 + len(heads) * 2, 3 + len(heads) * 2
     inputs += ["-i", str(patch), "-i", str(pmask), "-i", str(label)]
+    # Накладка и надпись едут одним движением: overlay умеет выражения по `t`,
+    # поэтому путь банки задаётся прямо в фильтре, без покадровой пересборки.
+    at_x, at_y = f"({tx}+({vx:.3f})*t)", f"({ty}+({vy:.3f})*t)"
     graph += (
-        f"[{tin}:v]pad={SIZE[0]}:{SIZE[1]}:{px}:{py},format=rgba[tp];"
+        f"[{tin}:v]format=rgba[tp];"
         f"[{tinmask}:v]format=gray[tm];[tp][tm]alphamerge[tpa];"
-        f"[{stage}][tpa]overlay=0:0[clean];"
-        f"[clean][{lab}:v]overlay=x={lx}:y={ly}"
+        f"[{stage}][tpa]overlay=x='{at_x}':y='{at_y}'[clean];"
+        f"[clean][{lab}:v]overlay=x='{at_x}+{lx}':y='{at_y}+{ly}'"
     )
 
     await run_checked(
@@ -1022,6 +1080,125 @@ def _take_prompt(turns: list[Turn]) -> str:
             f"changes. {_LISTEN} {_STAGE}")
 
 
+async def _mouth_activity(seg: Path, box: Box):
+    """Как сильно шевелится рот в рамке — по кадрам."""
+    import numpy as np
+
+    x, y, w, h = box
+    raw = await run_bytes(
+        "ffmpeg", "-v", "error", "-i", str(seg), "-vf",
+        f"crop={w}:{h}:{x}:{y},fps={_MOUTH_FPS},scale=80:48,format=gray",
+        "-f", "rawvideo", "-",
+    )
+    frames = len(raw) // (80 * 48)
+    if frames < 4:
+        return None
+    a = np.frombuffer(raw[: frames * 80 * 48], dtype=np.uint8).reshape(
+        frames, 48, 80).astype(np.float32)
+    move = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2))
+    return np.convolve(move, np.ones(5) / 5, mode="same")
+
+
+_MOUTH_FPS = 12
+# Рты на мастер-кадре: нижняя треть головы каждого героя.
+MOUTH: dict[str, Box] = {"manager": (560, 300, 240, 140), "owner": (1210, 320, 250, 150)}
+
+
+async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, float]] | None:
+    """Где на клипе КАЖДЫЙ герой на самом деле открывает рот.
+
+    Модель получает нашу дорожку, но раскладывает реплики по собственному
+    темпу: на LESSON05 реплика в 11.05 с уместилась у неё в 8.3 с, а реплика в
+    4.04 с растянулась до 4.9 с. Подгонка одной общей длины этого не видит —
+    внутри плана губы разъезжаются со словами до секунды в обе стороны, что
+    заказчик и услышал как «озвучка идёт быстрее».
+
+    Поэтому спрашиваем сам клип: у кого из двоих рот активнее в каждый момент.
+    Возвращаем окно на каждую реплику или None, если разметка не сошлась с
+    ожидаемой очередью — тогда лучше оставить как есть, чем рвать дорожку по
+    ошибочным границам.
+    """
+    import numpy as np
+
+    tracks = {who: await _mouth_activity(seg, box) for who, box in MOUTH.items()}
+    if any(v is None for v in tracks.values()):
+        return None
+    n = min(len(v) for v in tracks.values())
+    left, right = tracks["manager"][:n], tracks["owner"][:n]
+    who = np.where(left > right, "manager", "owner")
+
+    runs: list[list] = []
+    start = 0
+    for i in range(1, n):
+        if who[i] != who[i - 1]:
+            runs.append([who[i - 1], start, i])
+            start = i
+    runs.append([who[-1], start, n])
+
+    # Короткие обрывки — это дрожание замера, а не смена говорящего: сливаем их
+    # с соседями, пока разметка не станет ровной.
+    floor = int(1.0 * _MOUTH_FPS)
+    changed = True
+    while changed and len(runs) > 1:
+        changed = False
+        for i, run in enumerate(runs):
+            if run[2] - run[1] >= floor:
+                continue
+            nb = i - 1 if i else 1
+            runs[nb][1] = min(runs[nb][1], run[1])
+            runs[nb][2] = max(runs[nb][2], run[2])
+            runs.pop(i)
+            changed = True
+            break
+    merged: list[list] = []
+    for run in runs:
+        if merged and merged[-1][0] == run[0]:
+            merged[-1][2] = run[2]
+        else:
+            merged.append(list(run))
+
+    if len(merged) != len(expected) or [m[0] for m in merged] != expected:
+        logger.warning("dialog: разметка ртов не сошлась с очередью реплик "
+                       "({} против {}) — дорожку не перекладываю",
+                       [m[0] for m in merged], expected)
+        return None
+    return [(m[1] / _MOUTH_FPS, m[2] / _MOUTH_FPS) for m in merged]
+
+
+async def _fit_turns_to_mouths(wavs: list[Path], windows: list[tuple[float, float]],
+                               work: Path, idx: int) -> Path:
+    """Каждую реплику — в её окно на клипе, а не в общую длину плана."""
+    pieces: list[Path] = []
+    for n, (wav, (start, end)) in enumerate(zip(wavs, windows, strict=True)):
+        want = max(0.2, end - start)
+        have = (await probe(wav)).duration_sec
+        dest = work / f"sync_{idx:02d}_{n:02d}.wav"
+        # Темп правим МЯГКО: за этими пределами речь слышна как ускоренная
+        # плёнка. Остаток добираем тишиной — рот, который двигается лишнюю
+        # долю секунды, читается куда спокойнее, чем голос, ушедший вперёд.
+        tempo = max(0.80, min(1.25, (have / want) if want > 0 else 1.0))
+        left = max(0.0, want - have / tempo)
+        # Малый зазор ПЕРЕД репликой: герой успевает открыть рот до звука, как
+        # это и бывает у живого человека. Всё остальное молчание — в конец.
+        lead = min(0.25, left * 0.3)
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(wav),
+                          "-af", (f"atempo={tempo:.5f},"
+                                  f"adelay={int(lead * 1000)}:all=1,apad"),
+                          "-t", f"{want:.3f}", "-ar", "44100", "-ac", "1", str(dest))
+        logger.info("dialog: план {:02d} реплика {} — {:.2f}с в окно {:.2f}с, "
+                    "темп {:.3f}, молчания {:.2f}с", idx, n, have, want, tempo, left)
+        pieces.append(dest)
+
+    lst = work / f"sync_{idx:02d}.txt"
+    # Путь ПОЛНЫЙ: ffmpeg разбирает список относительно самого списка, и на
+    # относительных путях каталог задваивается.
+    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in pieces))
+    joined = work / f"synced_{idx:02d}.wav"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                      "-i", str(lst), "-ar", "44100", "-ac", "1", str(joined))
+    return joined
+
+
 async def _long_take(group: list[int], turns: list[Turn], voiced: list[tuple[Path, float]],
                      start: Path, work: Path, idx: int) -> tuple[Path, Path]:
     """Один план на несколько реплик: общая дорожка, одна генерация.
@@ -1044,6 +1221,12 @@ async def _long_take(group: list[int], turns: list[Turn], voiced: list[tuple[Pat
         base.write_bytes(await higgsfield_mcp.animate_speaking(
             start.read_bytes(), joined.read_bytes(), _take_prompt(picked), duration=secs))
     seg = await _normalize(base, work, idx)
+    # Сперва пробуем уложить КАЖДУЮ реплику в её окно на клипе: модель ведёт
+    # реплики своим темпом, и подгонка одной общей длины оставляет расхождение
+    # губ и слов до секунды. Не сошлось — откатываемся на общую длину.
+    windows = await _mouth_windows(seg, [t.who for t in picked])
+    if windows:
+        return seg, await _fit_turns_to_mouths(wavs, windows, work, idx)
     return seg, await _fit_audio_to_clip(joined, seg, work, idx)
 
 
