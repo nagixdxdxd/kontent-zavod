@@ -112,7 +112,12 @@ async def cmd_dialog(args: argparse.Namespace) -> None:
         for i, d in enumerate(data)
     ]
     work = _work(args.name)
-    logger.info("gen dialog: {} реплик → {}", len(turns), work)
+    if args.model:
+        # Сравнить модели можно только на одном и том же материале, поэтому
+        # модель подменяется здесь, а не в .env.
+        settings.higgsfield_speech_model = args.model
+    logger.info("gen dialog: {} реплик → {} на {}", len(turns), work,
+                settings.higgsfield_speech_model)
     dest = work / args.out
     dest.write_bytes(await build_dialog(turns, work))
     await _report(dest)
@@ -163,6 +168,7 @@ def main() -> None:
     p.add_argument("script")
     p.add_argument("--name", default="dialog")
     p.add_argument("--out", default="DIALOG.mp4")
+    p.add_argument("--model", default="", help="говорящая модель (seedance_2_5, wan3_0)")
     p.set_defaults(fn=cmd_dialog)
 
     p = sub.add_parser("ls", help="что уже нагенерено")

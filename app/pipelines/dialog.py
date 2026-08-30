@@ -678,74 +678,130 @@ async def _gray_frame(src: Path, at: float):
     return np.frombuffer(raw[: 320 * 180], dtype=np.uint8).reshape(180, 320).astype("float32")
 
 
-def _best_fit(ref, cur) -> tuple[float, int, int, float]:
-    """Масштаб и сдвиг, которыми сцена садится на опорную.
+# Полосы кадра, где героев не бывает: слева и справа от дивана и просвет между
+# головами. В долях кадра, чтобы не зависеть от размера замера.
+_BG_BANDS = ((0.00, 0.00, 0.19, 0.64), (0.82, 0.00, 1.00, 0.64), (0.47, 0.00, 0.54, 0.19))
 
-    Модель кадрирует каждую сцену чуть по-своему, даже когда все они стартуют с
-    одного мастер-кадра: замер на пробе — вторая сцена снята на 4% шире, и это
-    больше половины всего расхождения с первой (13.8 из 320 уровней падает до
-    6.2 после подгонки). Заказчик читает это как «палитра меняется», хотя цвет
-    тут ни при чём — меняется крупность.
+
+def _bg_mask(h: int, w: int):
+    """Маска фона: по ней и меряется расхождение кадрирования.
+
+    По всему кадру мерить нельзя: две трети занимают герои, и они между сценами
+    меняют позу. Прежний замер шёл по целому кадру, поэтому не видел, как на
+    стыке фон скачком уезжает на полтора процента — люди перевешивали.
+    """
+    import numpy as np
+
+    mask = np.zeros((h, w), dtype=bool)
+    for x1, y1, x2, y2 in _BG_BANDS:
+        mask[int(y1 * h):int(y2 * h), int(x1 * w):int(x2 * w)] = True
+    return mask
+
+
+def _match(src, dst, mask) -> tuple[float, int, int, float]:
+    """Во сколько раз увеличить src (и куда сдвинуть), чтобы он лёг на dst.
+
+    Увеличение — только вверх: уменьшить кадр значит открыть поля по краям.
+    Шаг мелкий: уход на стыке всего полтора процента и дюжина точек, а прежняя
+    сетка (2% и 24 точки) до него просто не доставала.
     """
     import numpy as np
     from PIL import Image
 
-    h, w = ref.shape
-    base = float(np.abs(ref - cur).mean())
-    best = (1.0, 0, 0, base)
-    for step in range(-5, 6):
-        scale = 1.0 + step * 0.02
-        if abs(scale - 1) < 1e-6:
-            continue
+    h, w = dst.shape
+    target = dst[mask]
+    best = (1.0, 0, 0, float(np.abs(src[mask] - target).mean()))
+    for step in range(1, 13):
+        scale = 1.0 + step * 0.005
         nw, nh = int(w * scale), int(h * scale)
-        if nw < w or nh < h:
-            continue                      # уменьшать нельзя: появятся поля
-        zoom = np.asarray(Image.fromarray(cur.astype("uint8")).resize((nw, nh)),
-                          dtype="float32")
-        for dy in range(-8, 9, 4):
-            for dx in range(-12, 13, 4):
+        big = np.asarray(Image.fromarray(src.astype("uint8")).resize((nw, nh)),
+                         dtype="float32")
+        for dy in range(-6, 7):
+            for dx in range(-6, 7):
                 y0, x0 = (nh - h) // 2 + dy, (nw - w) // 2 + dx
                 if y0 < 0 or x0 < 0 or y0 + h > nh or x0 + w > nw:
                     continue
-                got = float(np.abs(ref - zoom[y0:y0 + h, x0:x0 + w]).mean())
+                got = float(np.abs(big[y0:y0 + h, x0:x0 + w][mask] - target).mean())
                 if got < best[3]:
-                    best = (round(scale, 2), dx, dy, got)
+                    best = (scale, dx, dy, got)
     return best
 
 
-async def _align_framing(scenes: list[Path], work: Path) -> list[Path]:
-    """Сцены к одной крупности: масштаб и сдвиг относительно первой.
+def _zoom_filter(scale: float, dx: int, dy: int, grid: int) -> str:
+    """Фильтр ffmpeg для найденного увеличения. `grid` — ширина замера."""
+    nw, nh = int(SIZE[0] * scale), int(SIZE[1] * scale)
+    x0 = (nw - SIZE[0]) // 2 + dx * SIZE[0] // grid
+    y0 = (nh - SIZE[1]) // 2 + dy * SIZE[1] // grid
+    return (f"scale={nw}:{nh},crop={SIZE[0]}:{SIZE[1]}:"
+            f"{max(0, min(x0, nw - SIZE[0]))}:{max(0, min(y0, nh - SIZE[1]))}")
 
-    Дешевле любой генерации — обычный кроп, — и лечит ровно то, чего не берёт
-    цветокоррекция.
+
+async def _align_framing(scenes: list[Path], work: Path) -> list[Path]:
+    """Сцены к ОДНОЙ крупности — к самой тесной из них.
+
+    Модель кадрирует каждую сцену чуть по-своему: замер по DIALOG16 — фон со
+    второй сцены скачком крупнее на полтора процента и съезжает на дюжину
+    точек, и так до конца ролика. Внутри сцены геометрия при этом стоит, то
+    есть кадр прыгает ровно на стыках. Заказчик читает это как «картинка
+    меняется», хотя цвет тут ни при чём.
+
+    Равняем на САМУЮ ТЕСНУЮ сцену, а не на первую: подогнать сцену можно только
+    увеличением — уменьшение открывает поля по краям. Ценой нескольких
+    процентов по краям у первых сцен весь ролик стоит в одной рамке.
+
+    Дешевле любой генерации — обычный кроп.
     """
-    ref = await _gray_frame(scenes[0], 0.1) if scenes else None
-    if ref is None:
+    frames = [await _gray_frame(scene, 0.1) for scene in scenes]
+    if not frames or frames[0] is None:
         return scenes
+    ref = frames[0]
+    mask = _bg_mask(*ref.shape)
+
+    # Насколько каждая сцена крупнее первой. Меряем в обе стороны и берём тот
+    # ответ, что лёг точнее: сцена бывает и крупнее, и мельче опорной.
+    zooms: list[float] = []
+    for cur in frames:
+        if cur is None:
+            zooms.append(1.0)
+            continue
+        up, _, _, res_up = _match(ref, cur, mask)      # опору растим до сцены
+        down, _, _, res_down = _match(cur, ref, mask)  # сцену растим до опоры
+        zooms.append(up if res_up <= res_down else 1.0 / down)
+
+    tight = max(1.0, max(zooms))
+    if tight <= 1.0005:
+        logger.info("dialog: крупность сцен совпадает, подгонка не нужна")
+        return scenes
+    logger.info("dialog: равняю крупность на самую тесную сцену — ×{:.3f}", tight)
+
+    grid = ref.shape[1]
+    import numpy as np
+    from PIL import Image
+
+    # Опора в целевой крупности: к ней и садятся все сцены.
+    nw, nh = int(grid * tight), int(ref.shape[0] * tight)
+    big = np.asarray(Image.fromarray(ref.astype("uint8")).resize((nw, nh)), dtype="float32")
+    y0, x0 = (nh - ref.shape[0]) // 2, (nw - grid) // 2
+    target = big[y0:y0 + ref.shape[0], x0:x0 + grid]
+
     out: list[Path] = []
-    for i, scene in enumerate(scenes):
-        cur = await _gray_frame(scene, 0.1)
+    for i, (scene, cur) in enumerate(zip(scenes, frames, strict=True)):
         if cur is None:
             out.append(scene)
             continue
-        scale, dx, dy, got = _best_fit(ref, cur)
-        if abs(scale - 1) < 0.012 and not dx and not dy:
+        scale, dx, dy, got = _match(cur, target, mask)
+        if abs(scale - 1) < 0.003 and not dx and not dy:
             out.append(scene)
             continue
-        nw, nh = int(SIZE[0] * scale), int(SIZE[1] * scale)
-        # Сдвиг найден на сетке 320×180 — переводим в полный кадр.
-        x0 = (nw - SIZE[0]) // 2 + dx * SIZE[0] // 320
-        y0 = (nh - SIZE[1]) // 2 + dy * SIZE[1] // 180
         dest = work / f"fit_{i:02d}.mp4"
         await run_checked(
             "ffmpeg", "-y", "-v", "error", "-i", str(scene),
-            "-vf", (f"scale={nw}:{nh},crop={SIZE[0]}:{SIZE[1]}:"
-                    f"{max(0, min(x0, nw - SIZE[0]))}:{max(0, min(y0, nh - SIZE[1]))}"),
+            "-vf", _zoom_filter(scale, dx, dy, grid),
             "-c:v", "libx264", "-crf", "16", "-preset", "medium",
             "-pix_fmt", "yuv420p", "-an", str(dest),
         )
-        logger.info("dialog: сцена {:02d} — крупность подогнана: масштаб {:.2f}, "
-                    "сдвиг {:+d}/{:+d}, расхождение с первой {:.1f}", i, scale, dx, dy, got)
+        logger.info("dialog: сцена {:02d} — крупность подогнана: ×{:.3f}, "
+                    "сдвиг {:+d}/{:+d}, расхождение фона {:.1f}", i, scale, dx, dy, got)
         out.append(dest)
     return out
 
@@ -923,6 +979,74 @@ async def _assemble(scenes: list[Path], voices: list[Path], work: Path) -> bytes
     return out.read_bytes()
 
 
+def _group_turns(turns: list[Turn], secs: list[float], limit: int) -> list[list[int]]:
+    """Реплики в куски по одному длинному плану, каждый не длиннее `limit`.
+
+    Пока говорящая модель держала 15 секунд, кусок мог быть только один —
+    реплика, — и каждый стык был пересъёмом фона со стоп-кадра. Тридцать секунд
+    у Seedance 2.5 и Wan 3.0 вмещают весь короткий диалог целиком: стыков не
+    возникает вовсе, а значит нечему перерисовываться и нечему копиться.
+    """
+    groups: list[list[int]] = []
+    run: list[int] = []
+    total = 0.0
+    for i, dur in enumerate(secs):
+        # Реплика длиннее потолка не влезет ни в какой кусок — ей отдельный
+        # план, длину подрежет сама модель.
+        if run and total + dur > limit:
+            groups.append(run)
+            run, total = [], 0.0
+        run.append(i)
+        total += dur
+    if run:
+        groups.append(run)
+    return groups
+
+
+def _take_prompt(turns: list[Turn]) -> str:
+    """Задание на длинный план: КТО и В КАКОМ ПОРЯДКЕ говорит.
+
+    В одном клипе реплик несколько, дорожка общая, и без явной очереди модель
+    не знает, чей рот вести. Порядок пишем словами — «сначала… потом…», — и
+    отдельно повторяем, что говорит всегда ровно один.
+    """
+    steps = []
+    for n, turn in enumerate(turns):
+        when = "First" if n == 0 else ("Finally" if n == len(turns) - 1 else "Then")
+        steps.append(f"{when} {_SIDE[turn.who]} speaks, {turn.mood}, "
+                     f"his lips moving in sync with the voice on the track")
+    order = ". ".join(steps) + "."
+    return (f"{order} They take turns in exactly this order, one after another. "
+            "ONLY ONE man speaks at any moment: while one talks, the other keeps his lips "
+            "CLOSED and listens, and they swap roles exactly when the voice on the track "
+            f"changes. {_LISTEN} {_STAGE}")
+
+
+async def _long_take(group: list[int], turns: list[Turn], voiced: list[tuple[Path, float]],
+                     start: Path, work: Path, idx: int) -> tuple[Path, Path]:
+    """Один план на несколько реплик: общая дорожка, одна генерация.
+
+    Возвращает клип и дорожку, подтянутую под его фактическую длину.
+    """
+    picked = [turns[i] for i in group]
+    wavs = [voiced[i][0] for i in group]
+    secs = sum(voiced[i][1] for i in group)
+
+    joined = work / f"take_{idx:02d}.wav"
+    if not joined.exists():
+        lst = work / f"take_{idx:02d}.txt"
+        lst.write_text("".join(f"file '{w}'\n" for w in wavs))
+        await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                          "-i", str(lst), "-ar", "44100", "-ac", "1", str(joined))
+
+    base = work / f"base_{idx:02d}.mp4"
+    if not base.exists():
+        base.write_bytes(await higgsfield_mcp.animate_speaking(
+            start.read_bytes(), joined.read_bytes(), _take_prompt(picked), duration=secs))
+    seg = await _normalize(base, work, idx)
+    return seg, await _fit_audio_to_clip(joined, seg, work, idx)
+
+
 async def build_dialog(turns: list[Turn], work: Path, task_id: int | None = None) -> bytes:
     """Реплики → готовый ролик. Без базы и без LLM: этим же кодом можно собрать
     диалог руками с сервера по заранее написанным репликам (`scripts/gen.py`).
@@ -949,6 +1073,35 @@ async def build_dialog(turns: list[Turn], work: Path, task_id: int | None = None
     await notify(task_id, f"🎙 Озвучены все {len(turns)} реплик.\n"
                           f"🎬 Снимаю {len(turns)} сцен, это примерно "
                           f"{_eta_minutes(len(turns))} минут.")
+
+    # Длинный план: сколько реплик влезает в один клип, столько и снимаем разом.
+    # Стык — это пересъём фона со стоп-кадра, то есть заново перерисованная
+    # комната (замер по DIALOG16: уход фона 7 уровней после первого стыка, 16
+    # после второго). Чем меньше стыков, тем меньше нечему копиться.
+    limit = higgsfield_mcp.speech_limit()
+    if settings.dialog_native_speech and settings.dialog_long_take and limit > 15:
+        groups = _group_turns(turns, [s for _, s in voiced], limit)
+        await notify(task_id, f"🎙 Озвучены все {len(turns)} реплик.\n"
+                              f"🎬 Снимаю {len(groups)} "
+                              f"{'план' if len(groups) == 1 else 'плана'} "
+                              f"на {len(turns)} реплик — без склеек внутри плана.")
+        takes: list[Path] = []
+        tracks: list[Path] = []
+        start = work / "start_00.png"
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(MASTER),
+                          "-frames:v", "1", str(start))
+        for idx, group in enumerate(groups):
+            seg, track = await _long_take(group, turns, voiced, start, work, idx)
+            scene = await _compose(seg, [], work, idx)
+            await mark(task_id, AssetKind.avatar, str(scene),
+                       {"take": idx, "turns": [turns[i].idx for i in group]})
+            takes.append(scene)
+            tracks.append(track)
+            if idx + 1 < len(groups):
+                raw = work / f"base_{idx:02d}.mp4"
+                start = await _seed(raw if raw.exists() else seg,
+                                    work / f"start_{idx + 1:02d}.png")
+        return await _assemble(takes, tracks, work)
 
     lost_all: list[str] = []
 

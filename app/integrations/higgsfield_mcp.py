@@ -332,62 +332,82 @@ async def animate(still: bytes, prompt: str, *, duration: int = 10) -> bytes:
     }, f"оживление {duration}с")
 
 
+# Что умеет каждая говорящая модель. Ключевое здесь — ПОТОЛОК ДЛИНЫ: пока он
+# был 15 секунд, диалог обязан был резаться на сцену под реплику, а каждый стык
+# — это пересъём фона со стоп-кадра, то есть перерисованная заново комната.
+# Замер по DIALOG16: фон уходит от исходного на 7 уровней после первого стыка и
+# на 16 после второго. Тридцать секунд убирают стыки вовсе.
+#
+# Набор полей у моделей РАЗНЫЙ, лишнее поле модель не принимает:
+#   · seedance_2_0   — mode = std | fast;
+#   · seedance_2_5   — mode = omni_reference (это и значит «по референсам»),
+#                      никакого std здесь нет;
+#   · wan3_0         — ручки режима нет вовсе, зато есть enable_thinking.
+SPEECH_MODELS: dict[str, dict[str, Any]] = {
+    "seedance_2_0": {"max_sec": 15, "mode": "std", "bitrate": True},
+    "seedance_2_0_mini": {"max_sec": 15, "mode": None, "bitrate": True,
+                          "resolutions": ("480p", "720p")},
+    "seedance_2_5": {"max_sec": 30, "mode": "omni_reference", "bitrate": True},
+    "wan3_0": {"max_sec": 30, "mode": None, "bitrate": False, "thinking": True},
+    "wan3_0_prime": {"max_sec": 30, "mode": None, "bitrate": False, "thinking": True},
+    "wan2_7": {"max_sec": 15, "mode": None, "bitrate": False},
+}
+
+
+def speech_limit(model: str | None = None) -> int:
+    """Сколько секунд держит говорящая модель — по нему и режется диалог."""
+    spec = SPEECH_MODELS.get(model or settings.higgsfield_speech_model, {})
+    return int(spec.get("max_sec", 15))
+
+
 async def animate_speaking(still: bytes, audio: bytes, prompt: str, *,
-                           duration: float) -> bytes:
-    """Клип, где герой говорит НАШИМ голосом — модель ведёт губы сама.
+                           duration: float, model: str | None = None) -> bytes:
+    """Клип, где герои говорят НАШИМ голосом — модель ведёт губы сама.
 
     Заменяет связку «кроп головы → липсинк → вклейка обратно», из-за которой мы
     ловили квадраты вокруг головы, двоение лица и промахи рамки. Замер на живой
     сцене: связь раскрытия рта с голосом 0.42 против 0.38 у прежней связки,
     причём говорит нужный герой (отрыв от молчащего втрое).
 
-    Длительность модель принимает любую от 4 до 15 секунд, но ТОЛЬКО целую, и
-    раскладывает речь по ВСЕЙ длине клипа, а не по дорожке: на реплике 8.29 с
-    клип вышел 9.04 с, и в последнюю секунду, где в дорожке тишина, лицо
-    двигалось как в говорящих. Оттого губы и отставали от слов на 9%.
+    Длительность модель принимает ТОЛЬКО целую и раскладывает речь по ВСЕЙ
+    длине клипа, а не по дорожке: на реплике 8.29 с клип вышел 9.04 с, и в
+    последнюю секунду, где в дорожке тишина, лицо двигалось как в говорящих.
+    Оттого губы и отставали от слов на 9%.
 
     Поэтому берём БЛИЖАЙШЕЕ целое — так расхождение не больше полусекунды, — а
     остаток убирает сборка, подгоняя нашу дорожку под фактическую длину клипа
     (`_fit_audio_to_clip` в конвейере диалога). Округление вверх делало только
     хуже: оно удлиняло клип и усиливало растяжение.
 
-    Режима «pro» у этой модели НЕТ — только `std` (он и есть высшее качество) и
-    `fast` (дешевле и хуже). Настройка `higgsfield_video_mode=pro` относится к
-    модели оживления кадра, к речи она отношения не имеет. Рычаг качества здесь
-    другой: `bitrate_mode=high` и разрешение.
-
-    Битрейт держим высоким. Сцены снимаются ЦЕПОЧКОЙ, стартовый кадр следующей
-    берётся из предыдущего клипа, поэтому пережатие не просто портит кадр — оно
-    уходит в следующую сцену и копится: к концу ролика фактура смазывается в
-    пятна, а края начинают звенеть.
+    Битрейт держим высоким там, где модель это принимает: пережатие уходит в
+    кадр, а на длинном плане ему негде спрятаться.
     """
-    model = settings.higgsfield_speech_model
-    mode = settings.higgsfield_speech_mode
+    model = model or settings.higgsfield_speech_model
+    spec = SPEECH_MODELS.get(model, SPEECH_MODELS["seedance_2_0"])
     resolution = settings.higgsfield_speech_resolution
-    # Дешёвые варианты урезаны по разрешению, и просить у них 1080p — верный
-    # отказ: `fast` и `mini` умеют только 480p и 720p. У `mini` вообще нет ручки
-    # режима, лишнее поле модель не примет.
-    extra: dict[str, Any] = {"bitrate_mode": "high"}
-    if model.endswith("_mini"):
-        resolution = "720p" if resolution not in ("480p", "720p") else resolution
-    else:
-        extra["mode"] = mode
-        if mode == "fast" and resolution not in ("480p", "720p"):
-            resolution = "720p"
+
+    extra: dict[str, Any] = {}
+    if spec.get("bitrate"):
+        extra["bitrate_mode"] = "high"
+    if spec.get("mode"):
+        extra["mode"] = spec["mode"]
+    allowed = spec.get("resolutions")
+    if allowed and resolution not in allowed:
+        resolution = allowed[-1]
 
     img = await upload(still, "start.png", "image/png")
     voice = await upload(audio, "voice.wav", "audio/wav")
     return await _generate("generate_video", {
         "model": model,
         "prompt": prompt,
-        "duration": max(4, min(15, round(duration))),
+        "duration": max(4, min(spec["max_sec"], round(duration))),
         "aspect_ratio": "16:9",
         "resolution": resolution,
         **extra,
         "generate_audio": False,      # звук у нас свой, из ElevenLabs
         "medias": [{"role": "start_image", "value": img},
                    {"role": "audio_references", "value": voice}],
-    }, f"речь {duration:.1f}с")
+    }, f"речь {duration:.1f}с на {model}")
 
 
 async def credits() -> float:
