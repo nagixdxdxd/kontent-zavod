@@ -724,12 +724,18 @@ def _light_change(ref, cur) -> list[tuple[float, float]] | None:
 
 
 async def _gray_frame(src: Path, at: float):
-    """Кадр 320×180 в оттенках серого — для подгонки кадрирования."""
+    """Кадр 320×180 в оттенках серого — для подгонки кадрирования.
+
+    Отрицательное `at` — отсчёт от КОНЦА: хвост сцены нужен, чтобы стыковать с
+    ним голову следующей.
+    """
     import numpy as np
 
+    seek = (["-sseof", f"{at:.2f}"] if at < 0 else ["-ss", f"{at:.2f}"])
     raw = await run_bytes(
-        "ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(src), "-vf",
-        "scale=320:180,format=gray", "-frames:v", "1", "-f", "rawvideo", "-",
+        "ffmpeg", "-v", "error", *seek, "-i", str(src), "-vf",
+        "scale=320:180,format=gray", "-frames:v", "1", "-update", "1",
+        "-f", "rawvideo", "-",
     )
     if len(raw) < 320 * 180:
         return None
@@ -810,27 +816,41 @@ async def _align_framing(scenes: list[Path], work: Path) -> list[Path]:
     Дешевле любой генерации — обычный кроп.
     """
     frames = [await _gray_frame(scene, 0.1) for scene in scenes]
+    # Хвост каждой сцены — то, с чем стыкуется голова следующей. Равнять голову
+    # на ГОЛОВУ первой сцены мало: внутри сцены картинка успевает уехать, и на
+    # стыке всё равно виден скачок. Замер на LESSON05: расхождение фона между
+    # хвостом первого плана и головой второго 10.2, и лечится увеличением
+    # второго на 2% со сдвигом — заказчик видел это как «кадр скачет».
+    tails = [await _gray_frame(scene, -1) for scene in scenes]
     if not frames or frames[0] is None:
         return scenes
     ref = frames[0]
     mask = _bg_mask(*ref.shape)
 
-    # Насколько каждая сцена крупнее первой. Меряем в обе стороны и берём тот
-    # ответ, что лёг точнее: сцена бывает и крупнее, и мельче опорной.
+    # Насколько каждая сцена крупнее ТОГО, К ЧЕМУ ОНА ПРИСТЫКОВЫВАЕТСЯ: первая
+    # — к самой себе, остальные — к хвосту предыдущей.
     zooms: list[float] = []
-    for cur in frames:
+    for i, cur in enumerate(frames):
+        against = ref if not i else (tails[i - 1] if tails[i - 1] is not None else ref)
         if cur is None:
             zooms.append(1.0)
             continue
-        up, _, _, res_up = _match(ref, cur, mask)      # опору растим до сцены
-        down, _, _, res_down = _match(cur, ref, mask)  # сцену растим до опоры
-        zooms.append(up if res_up <= res_down else 1.0 / down)
+        up, _, _, res_up = _match(against, cur, mask)   # опору растим до сцены
+        down, _, _, res_down = _match(cur, against, mask)  # сцену растим до опоры
+        step = up if res_up <= res_down else 1.0 / down
+        # Уходы складываются: вторая сцена мельче первой, третья — мельче
+        # второй, и равнять их надо на общий множитель, а не на соседний.
+        zooms.append(step if not i else zooms[-1] * step)
 
     tight = max(1.0, max(zooms))
-    if tight <= 1.0005:
-        logger.info("dialog: крупность сцен совпадает, подгонка не нужна")
+    # Выходить по одному лишь `tight` нельзя: когда все планы МЕЛЬЧЕ первого,
+    # он остаётся единицей, хотя подгонять как раз надо — именно так стык на
+    # LESSON05 и остался неисправленным. Смотрим на сами уходы.
+    if all(abs(z - tight) < 0.003 for z in zooms):
+        logger.info("dialog: крупность планов совпадает, подгонка не нужна")
         return scenes
-    logger.info("dialog: равняю крупность на самую тесную сцену — ×{:.3f}", tight)
+    logger.info("dialog: равняю крупность на самый тесный план — ×{:.3f} "
+                "(уходы {})", tight, [round(z, 3) for z in zooms])
 
     grid = ref.shape[1]
     import numpy as np
@@ -1199,18 +1219,71 @@ async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, fl
     return shifted
 
 
+# Пределы правки темпа. Верхний поднят выше «приличного» 1.25 намеренно: за
+# ним начинается не ускоренная речь, а ОБРЕЗАННАЯ, и это несравнимо хуже —
+# заказчик услышал на LESSON05, как левый герой не договорил фразу.
+_TEMPO_MIN, _TEMPO_OK, _TEMPO_MAX = 0.80, 1.25, 1.60
+
+
+def _plan_windows(windows: list[tuple[float, float]],
+                  lengths: list[float]) -> list[tuple[float, float]]:
+    """Раздаёт окна так, чтобы КАЖДАЯ реплика поместилась целиком.
+
+    Окна с картинки говорят, когда чей рот открыт, но модель не обязана
+    отводить реплике столько же времени, сколько её длится озвучка: на LESSON05
+    фраза в 11.05 с получила окно 8.03 с. Уложить её туда можно было только
+    обрезав хвост — что и произошло, и герой не договорил.
+
+    Поэтому окно не может быть короче, чем реплика на предельном темпе, а
+    недостающее забирается у соседей, у которых запас есть. Двигаются при этом
+    границы, а не длина плана: сумма окон всегда равна ему.
+    """
+    if not windows:
+        return windows
+    start, total = windows[0][0], windows[-1][1] - windows[0][0]
+    need = [max(0.2, have / _TEMPO_OK) for have in lengths]
+    room = [max(0.0, (b - a)) for a, b in windows]
+    grant = [max(d, n) for d, n in zip(room, need, strict=True)]
+
+    extra = sum(grant) - total
+    if extra > 0:
+        slack = [g - n for g, n in zip(grant, need, strict=True)]
+        if sum(slack) > 1e-6:
+            take = min(extra, sum(slack))
+            grant = [g - s * take / sum(slack) for g, s in zip(grant, slack, strict=True)]
+            extra -= take
+        if extra > 1e-6:
+            # Даже на предельном темпе всё не влезает — ужимаем поровну.
+            k = total / sum(grant)
+            grant = [g * k for g in grant]
+            logger.warning("dialog: реплики не влезают в план, ужимаю все на {:.0%}", 1 - k)
+
+    out: list[tuple[float, float]] = []
+    at = start
+    for g in grant:
+        out.append((at, at + g))
+        at += g
+    return out
+
+
 async def _fit_turns_to_mouths(wavs: list[Path], windows: list[tuple[float, float]],
                                work: Path, idx: int) -> Path:
     """Каждую реплику — в её окно на клипе, а не в общую длину плана."""
+    lengths = [(await probe(w)).duration_sec for w in wavs]
+    windows = _plan_windows(windows, lengths)
+
     pieces: list[Path] = []
-    for n, (wav, (start, end)) in enumerate(zip(wavs, windows, strict=True)):
+    for n, (wav, (start, end), have) in enumerate(
+            zip(wavs, windows, lengths, strict=True)):
         want = max(0.2, end - start)
-        have = (await probe(wav)).duration_sec
         dest = work / f"sync_{idx:02d}_{n:02d}.wav"
         # Темп правим МЯГКО: за этими пределами речь слышна как ускоренная
         # плёнка. Остаток добираем тишиной — рот, который двигается лишнюю
         # долю секунды, читается куда спокойнее, чем голос, ушедший вперёд.
-        tempo = max(0.80, min(1.25, (have / want) if want > 0 else 1.0))
+        tempo = max(_TEMPO_MIN, min(_TEMPO_MAX, (have / want) if want > 0 else 1.0))
+        if tempo > _TEMPO_OK:
+            logger.warning("dialog: план {:02d} реплика {} — темп {:.2f}, речь звучит "
+                           "быстрее обычного; зато сказана целиком", idx, n, tempo)
         left = max(0.0, want - have / tempo)
         # Зазор ПЕРЕД репликой не оставляем: он сдвигает голос позже, а жалоба
         # ровно обратная — звук и так отстаёт от губ. Молчание уходит в конец

@@ -84,3 +84,34 @@ async def test_mismatch_falls_back_to_whole_take(monkeypatch) -> None:
     left = _talk([(0, n)], n)                     # говорит один, а ждём двоих
     right = _talk([], n)
     assert await _windows(monkeypatch, left, right, ["owner", "manager"]) is None
+
+
+def test_long_turn_is_never_cut_off() -> None:
+    """Реплика не помещается в окно — окно раздвигается, а речь НЕ режется.
+
+    На LESSON05 фраза в 11.05 с получила окно 8.03 с: темп упирался в потолок,
+    и хвост просто отрезался — левый герой не договаривал, и следом вступал
+    правый. Заказчик это услышал сразу.
+    """
+    from app.pipelines.dialog import _TEMPO_OK, _plan_windows
+
+    windows = [(0.0, 5.8), (5.8, 10.9), (10.9, 16.7), (16.7, 25.0)]
+    lengths = [4.04, 4.74, 5.20, 11.05]
+    got = _plan_windows(windows, lengths)
+
+    for (a, b), have in zip(got, lengths, strict=True):
+        assert (b - a) >= have / _TEMPO_OK - 1e-6, "реплика не влезает — её обрежет"
+    # План не растянулся и не съёжился: двигались границы, а не его длина.
+    assert abs((got[-1][1] - got[0][0]) - 25.0) < 1e-6
+    # Окна идут встык, без дыр и нахлёстов.
+    for (_, end), (start, _) in zip(got, got[1:]):
+        assert abs(end - start) < 1e-6
+
+
+def test_roomy_windows_are_left_alone() -> None:
+    """Когда всем реплик хватает места, разметку с картинки не трогаем."""
+    from app.pipelines.dialog import _plan_windows
+
+    windows = [(0.0, 6.0), (6.0, 12.0)]
+    got = _plan_windows(windows, [4.0, 5.0])
+    assert [(round(a, 3), round(b, 3)) for a, b in got] == [(0.0, 6.0), (6.0, 12.0)]
