@@ -1142,9 +1142,51 @@ _MOUTH_ANTICIPATION = 0.30
 # на лицо, и разметка говорящего строилась по движению плеч. Считать по
 # непроверенной рамке — верный способ получить убедительные, но неверные числа.
 MOUTH: dict[str, Box] = {"manager": (610, 240, 150, 95), "owner": (1165, 235, 155, 95)}
+# Тот же рот, но ДОЛЯМИ головы. К концу диалога герои сидят иначе, чем на
+# мастер-кадре: во втором плане LESSON05 рамка левого съехала ему на щёку, и
+# разметка говорящего там строилась по мусору — заказчик услышал это как
+# отставание озвучки после 25-й секунды. Поэтому голову на каждом плане ищем
+# заново, а рот отмеряем от неё.
+_MOUTH_IN_HEAD: dict[str, tuple[float, float, float, float]] = {
+    who: ((MOUTH[who][0] - HEAD[who][0]) / HEAD[who][2],
+          (MOUTH[who][1] - HEAD[who][1]) / HEAD[who][3],
+          MOUTH[who][2] / HEAD[who][2],
+          MOUTH[who][3] / HEAD[who][3])
+    for who in MOUTH
+}
 
 
-async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, float]] | None:
+async def _mouth_boxes(seg: Path, work: Path, idx: int) -> dict[str, Box]:
+    """Где рты именно НА ЭТОМ плане: голова ищется шаблоном, рот — долями от неё.
+
+    Ищем в трёх точках плана и берём среднее: на одном кадре герой может
+    отвернуться, и шаблон сядет мимо.
+    """
+    dur = (await probe(seg)).duration_sec
+    found: dict[str, list[Box]] = {who: [] for who in MOUTH}
+    for share in (0.1, 0.5, 0.9):
+        at = max(0.05, dur * share)
+        shot = work / f"headshot_{idx:02d}_{int(share * 10)}.png"
+        await run_checked("ffmpeg", "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(seg),
+                          "-frames:v", "1", str(shot))
+        for who in MOUTH:
+            found[who].append(_clamp(locate_head(shot, MASTER, HEAD[who], search=220)))
+        shot.unlink(missing_ok=True)
+
+    boxes: dict[str, Box] = {}
+    for who, hits in found.items():
+        mid = [sorted(v)[len(v) // 2] for v in zip(*hits, strict=True)]
+        hx, hy, hw, hh = mid
+        rx, ry, rw, rh = _MOUTH_IN_HEAD[who]
+        boxes[who] = _clamp((int(hx + rx * hw), int(hy + ry * hh),
+                             max(40, int(rw * hw)), max(30, int(rh * hh))))
+        logger.info("dialog: план {:02d} — рот {} найден {}", idx, who, boxes[who])
+    return boxes
+
+
+async def _mouth_windows(seg: Path, expected: list[str], *,
+                         boxes: dict[str, Box] | None = None
+                         ) -> list[tuple[float, float]] | None:
     """Где на клипе КАЖДЫЙ герой на самом деле открывает рот.
 
     Модель получает нашу дорожку, но раскладывает реплики по собственному
@@ -1160,7 +1202,8 @@ async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, fl
     """
     import numpy as np
 
-    tracks = {who: await _mouth_activity(seg, box) for who, box in MOUTH.items()}
+    boxes = boxes or MOUTH
+    tracks = {who: await _mouth_activity(seg, box) for who, box in boxes.items()}
     if any(v is None for v in tracks.values()):
         return None
     n = min(len(v) for v in tracks.values())
@@ -1222,7 +1265,11 @@ async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, fl
 # Пределы правки темпа. Верхний поднят выше «приличного» 1.25 намеренно: за
 # ним начинается не ускоренная речь, а ОБРЕЗАННАЯ, и это несравнимо хуже —
 # заказчик услышал на LESSON05, как левый герой не договорил фразу.
-_TEMPO_MIN, _TEMPO_OK, _TEMPO_MAX = 0.80, 1.25, 1.60
+# Речь только УСКОРЯЕМ и никогда не замедляем: растянутая реплика уползает
+# назад внутри себя. `_TEMPO_OK` — граница, за которой ускорение уже слышно и
+# пишется в лог; `_TEMPO_MAX` — последний рубеж перед обрезкой, а обрезать
+# речь нельзя вовсе.
+_TEMPO_OK, _TEMPO_MAX = 1.25, 1.60
 
 
 def _plan_windows(windows: list[tuple[float, float]],
@@ -1287,7 +1334,12 @@ async def _fit_turns_to_mouths(wavs: list[Path], windows: list[tuple[float, floa
         # Темп правим МЯГКО: за этими пределами речь слышна как ускоренная
         # плёнка. Остаток добираем тишиной — рот, который двигается лишнюю
         # долю секунды, читается куда спокойнее, чем голос, ушедший вперёд.
-        tempo = max(_TEMPO_MIN, min(_TEMPO_MAX, (have / want) if want > 0 else 1.0))
+        # Замедлять речь НЕЛЬЗЯ, только ускорять. Растянутая на всё окно реплика
+        # уползает назад внутри себя: на медленных кусках второго плана LESSON05
+        # звук отставал к концу реплики до полутора секунд — заказчик услышал
+        # это как «после 25-й секунды началось отставание». Коротка реплика —
+        # говорим её СВОИМ темпом от начала окна, а хвост окна домалчиваем.
+        tempo = max(1.0, min(_TEMPO_MAX, (have / want) if want > 0 else 1.0))
         if tempo > _TEMPO_OK:
             logger.warning("dialog: план {:02d} реплика {} — темп {:.2f}, речь звучит "
                            "быстрее обычного; зато сказана целиком", idx, n, tempo)
@@ -1337,7 +1389,8 @@ async def _long_take(group: list[int], turns: list[Turn], voiced: list[tuple[Pat
     # Сперва пробуем уложить КАЖДУЮ реплику в её окно на клипе: модель ведёт
     # реплики своим темпом, и подгонка одной общей длины оставляет расхождение
     # губ и слов до секунды. Не сошлось — откатываемся на общую длину.
-    windows = await _mouth_windows(seg, [t.who for t in picked])
+    windows = await _mouth_windows(seg, [t.who for t in picked],
+                                   boxes=await _mouth_boxes(seg, work, idx))
     if windows:
         return seg, await _fit_turns_to_mouths(wavs, windows, work, idx)
     return seg, await _fit_audio_to_clip(joined, seg, work, idx)
