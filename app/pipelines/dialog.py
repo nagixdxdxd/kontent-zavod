@@ -1114,6 +1114,9 @@ async def _mouth_activity(seg: Path, box: Box):
 
 
 _MOUTH_FPS = 12
+# На сколько рамка ловит смену говорящего раньше, чем открывается рот. Замер
+# покадровый, по двум разным переходам LESSON05: 0.4 и 0.25 секунды.
+_MOUTH_ANTICIPATION = 0.30
 # Рты на мастер-кадре. Координаты ПРОВЕРЕНЫ отрисовкой рамок на кадре: взятая
 # «на глаз» нижняя треть головы (рамка HEAD) попадала на воротник и грудь, а не
 # на лицо, и разметка говорящего строилась по движению плеч. Считать по
@@ -1179,7 +1182,21 @@ async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, fl
                        "({} против {}) — дорожку не перекладываю",
                        [m[0] for m in merged], expected)
         return None
-    return [(m[1] / _MOUTH_FPS, m[2] / _MOUTH_FPS) for m in merged]
+
+    edges = [(m[1] / _MOUTH_FPS, m[2] / _MOUTH_FPS) for m in merged]
+    # Граница «у кого рот активнее» срабатывает РАНЬШЕ, чем герой открывает рот:
+    # сперва он поворачивается к собеседнику и подаётся вперёд, и рамка уже
+    # ловит это движение. Проверено покадрово на LESSON05: левый открыл рот на
+    # 6.2 с при границе 5.8 с, правый — на 11.0–11.2 с при границе 10.9 с.
+    # Отсюда постоянная поправка: без неё дорожка вступает раньше губ ровно с
+    # первой смены говорящего, что заказчик и услышал.
+    shifted: list[tuple[float, float]] = []
+    for n, (start, end) in enumerate(edges):
+        # Начало ПЕРВОЙ реплики не двигаем: план и дорожка стартуют вместе.
+        a = start + _MOUTH_ANTICIPATION if n else start
+        b = end + _MOUTH_ANTICIPATION if n + 1 < len(edges) else end
+        shifted.append((a, max(a + 0.2, b)))
+    return shifted
 
 
 async def _fit_turns_to_mouths(wavs: list[Path], windows: list[tuple[float, float]],

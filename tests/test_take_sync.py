@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.pipelines.dialog import MOUTH, _mouth_windows
+from app.pipelines.dialog import MOUTH, _MOUTH_ANTICIPATION, _mouth_windows
 
 
 class _Fake:
@@ -40,14 +40,22 @@ async def _windows(monkeypatch, left, right, expected):
 
 
 async def test_windows_follow_the_mouths(monkeypatch) -> None:
-    """Границы берутся с картинки, а не из длительностей реплик."""
+    """Границы берутся с картинки, а не из длительностей реплик.
+
+    И сдвигаются на поправку: рамка ловит смену говорящего раньше, чем тот
+    открывает рот, — сперва он поворачивается к собеседнику. Замер покадровый
+    по LESSON05: левый открыл рот на 6.2 с при границе 5.8 с.
+    """
     n = 12 * 25                                   # 25 секунд при 12 замерах в секунду
     left = _talk([(59, 133)], n)                  # представитель: 4.9–11.1 с
     right = _talk([(0, 59), (133, n)], n)         # владелец: 0–4.9 и 11.1–25 с
     got = await _windows(monkeypatch, left, right, ["owner", "manager", "owner"])
     assert got is not None
     starts = [round(a, 1) for a, _ in got]
-    assert starts == [0.0, 4.9, 11.1]
+    assert starts == [0.0, 4.9 + _MOUTH_ANTICIPATION, 11.1 + _MOUTH_ANTICIPATION]
+    # Начало первой реплики НЕ двигаем: план и дорожка стартуют вместе, и
+    # именно там заказчик слышал попадание.
+    assert starts[0] == 0.0
     assert round(got[-1][1], 1) == 25.0
 
 
@@ -63,7 +71,7 @@ async def test_short_flicker_is_not_a_new_speaker(monkeypatch) -> None:
     right[60:64] = 0.0
     got = await _windows(monkeypatch, left, right, ["owner", "manager"])
     assert got is not None
-    assert [round(a, 1) for a, _ in got] == [0.0, 10.0]
+    assert [round(a, 1) for a, _ in got] == [0.0, 10.0 + _MOUTH_ANTICIPATION]
 
 
 async def test_mismatch_falls_back_to_whole_take(monkeypatch) -> None:
