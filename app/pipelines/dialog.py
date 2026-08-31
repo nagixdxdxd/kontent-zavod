@@ -1020,6 +1020,20 @@ async def _assemble(scenes: list[Path], voices: list[Path], work: Path) -> bytes
     await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
                       "-i", str(al), "-ar", "44100", "-ac", "1", str(voice_full))
 
+    # Голос идёт РАНЬШЕ картинки на заданную долю секунды. Модель начинает
+    # двигать губами до звука, и на длинном плане это слышно как отставание
+    # озвучки — жалоба заказчика по LESSON05. Величина подбирается на слух:
+    # замер связи губ и голоса даёт 0.07, то есть шум, и доверять ему нельзя.
+    if settings.dialog_voice_lead_sec > 0:
+        lead = work / "voice_lead.wav"
+        await run_checked("ffmpeg", "-y", "-v", "error", "-ss",
+                          f"{settings.dialog_voice_lead_sec:.3f}", "-i", str(voice_full),
+                          "-af", "apad", "-t", f"{(await probe(voice_full)).duration_sec:.3f}",
+                          "-ar", "44100", "-ac", "1", str(lead))
+        voice_full = lead
+        logger.info("dialog: голос сдвинут вперёд на {:.2f}с",
+                    settings.dialog_voice_lead_sec)
+
     vl = work / "_video.txt"
     vl.write_text("".join(f"file '{p}'\n" for p in scenes))
     out = work / "dialog.mp4"
@@ -1100,8 +1114,11 @@ async def _mouth_activity(seg: Path, box: Box):
 
 
 _MOUTH_FPS = 12
-# Рты на мастер-кадре: нижняя треть головы каждого героя.
-MOUTH: dict[str, Box] = {"manager": (560, 300, 240, 140), "owner": (1210, 320, 250, 150)}
+# Рты на мастер-кадре. Координаты ПРОВЕРЕНЫ отрисовкой рамок на кадре: взятая
+# «на глаз» нижняя треть головы (рамка HEAD) попадала на воротник и грудь, а не
+# на лицо, и разметка говорящего строилась по движению плеч. Считать по
+# непроверенной рамке — верный способ получить убедительные, но неверные числа.
+MOUTH: dict[str, Box] = {"manager": (610, 240, 150, 95), "owner": (1165, 235, 155, 95)}
 
 
 async def _mouth_windows(seg: Path, expected: list[str]) -> list[tuple[float, float]] | None:
@@ -1178,12 +1195,11 @@ async def _fit_turns_to_mouths(wavs: list[Path], windows: list[tuple[float, floa
         # долю секунды, читается куда спокойнее, чем голос, ушедший вперёд.
         tempo = max(0.80, min(1.25, (have / want) if want > 0 else 1.0))
         left = max(0.0, want - have / tempo)
-        # Малый зазор ПЕРЕД репликой: герой успевает открыть рот до звука, как
-        # это и бывает у живого человека. Всё остальное молчание — в конец.
-        lead = min(0.25, left * 0.3)
+        # Зазор ПЕРЕД репликой не оставляем: он сдвигает голос позже, а жалоба
+        # ровно обратная — звук и так отстаёт от губ. Молчание уходит в конец
+        # окна, где рот уже закрывается.
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(wav),
-                          "-af", (f"atempo={tempo:.5f},"
-                                  f"adelay={int(lead * 1000)}:all=1,apad"),
+                          "-af", f"atempo={tempo:.5f},apad",
                           "-t", f"{want:.3f}", "-ar", "44100", "-ac", "1", str(dest))
         logger.info("dialog: план {:02d} реплика {} — {:.2f}с в окно {:.2f}с, "
                     "темп {:.3f}, молчания {:.2f}с", idx, n, have, want, tempo, left)
