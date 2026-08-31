@@ -87,25 +87,39 @@ async def test_mismatch_falls_back_to_whole_take(monkeypatch) -> None:
 
 
 def test_long_turn_is_never_cut_off() -> None:
-    """Реплика не помещается в окно — окно раздвигается, а речь НЕ режется.
+    """Реплика не помещается в окно — гасим ТЕМПОМ, но речь не режем.
 
-    На LESSON05 фраза в 11.05 с получила окно 8.03 с: темп упирался в потолок,
-    и хвост просто отрезался — левый герой не договаривал, и следом вступал
-    правый. Заказчик это услышал сразу.
+    На LESSON05 фраза в 11.05 с получила окно 8.03 с: темп упирался в потолок
+    1.25, и хвост просто отрезался — левый герой не договаривал, и следом
+    вступал правый. Заказчик услышал сразу.
     """
-    from app.pipelines.dialog import _TEMPO_OK, _plan_windows
+    from app.pipelines.dialog import _TEMPO_MAX, _plan_windows
 
-    windows = [(0.0, 5.8), (5.8, 10.9), (10.9, 16.7), (16.7, 25.0)]
+    windows = [(0.0, 6.05), (6.05, 11.22), (11.22, 16.97), (16.97, 25.0)]
     lengths = [4.04, 4.74, 5.20, 11.05]
     got = _plan_windows(windows, lengths)
 
     for (a, b), have in zip(got, lengths, strict=True):
-        assert (b - a) >= have / _TEMPO_OK - 1e-6, "реплика не влезает — её обрежет"
+        assert (b - a) >= have / _TEMPO_MAX - 1e-6, "реплика не влезает — её обрежет"
     # План не растянулся и не съёжился: двигались границы, а не его длина.
     assert abs((got[-1][1] - got[0][0]) - 25.0) < 1e-6
     # Окна идут встык, без дыр и нахлёстов.
     for (_, end), (start, _) in zip(got, got[1:]):
         assert abs(end - start) < 1e-6
+
+
+def test_onsets_are_not_dragged_earlier() -> None:
+    """Начало реплики — ЯКОРЬ синхрона, его не двигают ради длинного соседа.
+
+    Первая версия раздачи окон забирала место у соседей вместе с их началами,
+    и поправка на открывание рта отменялась: граница уезжала с 6.05 на 5.66
+    при рте, открывающемся на 6.2, — звук снова шёл впереди губ.
+    """
+    from app.pipelines.dialog import _plan_windows
+
+    windows = [(0.0, 6.05), (6.05, 11.22), (11.22, 16.97), (16.97, 25.0)]
+    got = _plan_windows(windows, [4.04, 4.74, 5.20, 11.05])
+    assert [round(a, 2) for a, _ in got] == [0.0, 6.05, 11.22, 16.97]
 
 
 def test_roomy_windows_are_left_alone() -> None:

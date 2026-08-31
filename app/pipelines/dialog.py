@@ -1227,42 +1227,49 @@ _TEMPO_MIN, _TEMPO_OK, _TEMPO_MAX = 0.80, 1.25, 1.60
 
 def _plan_windows(windows: list[tuple[float, float]],
                   lengths: list[float]) -> list[tuple[float, float]]:
-    """Раздаёт окна так, чтобы КАЖДАЯ реплика поместилась целиком.
+    """Раздаёт окна так, чтобы реплика поместилась целиком и вступила вовремя.
 
-    Окна с картинки говорят, когда чей рот открыт, но модель не обязана
-    отводить реплике столько же времени, сколько её длится озвучка: на LESSON05
-    фраза в 11.05 с получила окно 8.03 с. Уложить её туда можно было только
-    обрезав хвост — что и произошло, и герой не договорил.
+    НАЧАЛО окна — якорь синхрона: это момент, когда герой открывает рот, и
+    сдвигать его нельзя. Первая версия этого не понимала: длинной реплике не
+    хватало места, она забирала его у соседей, и вместе с местом уезжали ИХ
+    начала — поправка на открывание рта отменялась, и звук снова шёл впереди
+    губ. На LESSON05 граница второй реплики уехала с 6.05 обратно на 5.66 при
+    рте, открывающемся на 6.2.
 
-    Поэтому окно не может быть короче, чем реплика на предельном темпе, а
-    недостающее забирается у соседей, у которых запас есть. Двигаются при этом
-    границы, а не длина плана: сумма окон всегда равна ему.
+    Поэтому нехватку гасим ТЕМПОМ, а не сдвигом начал: до 1.60 речь звучит
+    быстрее обычного, но попадает в губы и сказана целиком. И только если даже
+    этого мало — двигаем следующие начала, а совсем в крайнем случае ужимаем
+    план целиком.
     """
     if not windows:
         return windows
-    start, total = windows[0][0], windows[-1][1] - windows[0][0]
-    need = [max(0.2, have / _TEMPO_OK) for have in lengths]
-    room = [max(0.0, (b - a)) for a, b in windows]
-    grant = [max(d, n) for d, n in zip(room, need, strict=True)]
+    starts = [a for a, _ in windows]
+    finish = windows[-1][1]
 
-    extra = sum(grant) - total
-    if extra > 0:
-        slack = [g - n for g, n in zip(grant, need, strict=True)]
-        if sum(slack) > 1e-6:
-            take = min(extra, sum(slack))
-            grant = [g - s * take / sum(slack) for g, s in zip(grant, slack, strict=True)]
-            extra -= take
-        if extra > 1e-6:
-            # Даже на предельном темпе всё не влезает — ужимаем поровну.
-            k = total / sum(grant)
-            grant = [g * k for g in grant]
-            logger.warning("dialog: реплики не влезают в план, ужимаю все на {:.0%}", 1 - k)
+    # Минимальная длина окна: короче реплику не уложить даже предельным темпом.
+    need = [max(0.2, have / _TEMPO_MAX) for have in lengths]
+    for i in range(len(starts)):
+        end = starts[i + 1] if i + 1 < len(starts) else finish
+        short = need[i] - (end - starts[i])
+        if short <= 1e-6:
+            continue
+        if i + 1 < len(starts):
+            # Двигаем начало СЛЕДУЮЩЕЙ реплики позже: там звук отстанет от губ
+            # на эту долю, а отставание слушается спокойнее опережения.
+            logger.warning("dialog: реплике {} тесно на {:.2f}с — сдвигаю следующую",
+                           i, short)
+            for j in range(i + 1, len(starts)):
+                starts[j] += short
+        else:
+            logger.warning("dialog: последней реплике тесно на {:.2f}с — "
+                           "ужимаю план", short)
+            k = (finish - starts[0]) / (starts[-1] - starts[0] + need[-1])
+            starts = [starts[0] + (s - starts[0]) * k for s in starts]
 
     out: list[tuple[float, float]] = []
-    at = start
-    for g in grant:
-        out.append((at, at + g))
-        at += g
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else finish
+        out.append((start, max(start + 0.2, end)))
     return out
 
 
