@@ -45,6 +45,7 @@ from app.db.session import get_session
 from app.integrations import higgsfield_mcp, media, replicate
 from app.montage.ffmpeg import probe, run_bytes, run_checked
 from app.montage.headswap import Box, feather_mask, label_png, locate_head, match_levels
+from app.pipelines import dialog_shots
 from app.pipelines.status import mark
 from app.pipelines.steps import step_mark_review, step_transcribe
 from app.pipelines.story import _human, hold_for_review
@@ -1422,6 +1423,18 @@ async def build_dialog(turns: list[Turn], work: Path, task_id: int | None = None
     await notify(task_id, f"🎙 Озвучены все {len(turns)} реплик.\n"
                           f"🎬 Снимаю {len(turns)} сцен, это примерно "
                           f"{_eta_minutes(len(turns))} минут.")
+
+    # Монтаж планами: реплика снимается с настоящей точки съёмки, остаток
+    # уходит на реакцию слушателя и перебивки. Заказчик выбрал этот формат по
+    # образцу; заодно отпадают длинный план со всеми его бедами — уползающий
+    # цветокор, шов на стыке, подгонка дорожки под окна ртов.
+    if settings.dialog_montage and dialog_shots.available():
+        await notify(task_id, f"🎙 Озвучены все {len(turns)} реплик.\n"
+                              f"🎬 Снимаю диалог планами — как в утверждённом образце.")
+        shots = await dialog_shots.build(turns, voices, [s for _, s in voiced], work)
+        for n, shot in enumerate(shots):
+            await mark(task_id, AssetKind.avatar, str(shot), {"shot": n})
+        return await dialog_shots.assemble(shots, voices, work)
 
     # Длинный план: сколько реплик влезает в один клип, столько и снимаем разом.
     # Стык — это пересъём фона со стоп-кадра, то есть заново перерисованная
