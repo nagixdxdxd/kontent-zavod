@@ -375,17 +375,41 @@ async def build_story(
         # поэтому добираем планы повторной съёмкой уже описанных сцен — с другим
         # движением камеры, чтобы это не читалось как зацикленный кадр.
         extra = math.ceil((total - capacity) / settings.story_shot_max_sec)
-        logger.info("story: добираем {} планов под длину текста", extra)
-        for k in range(extra):
-            src = shots[-(k % len(shots)) - 1]
-            # `product` обязателен: без него добранный план теряет и фотографии
-            # продукции, и описание этикетки, и проверку названия — хотя кадр у
-            # него ТОТ ЖЕ. Именно эти планы стоят в конце ролика, и заказчик
-            # видел пустую этикетку на 1:50 пробы №36 и в хвосте пробы №39.
-            shots.append(Shot(
-                idx=len(shots), text="", image=src.image, product=src.product,
-                motion=f"{src.motion} Wider framing, the camera drifts the other way.",
-            ))
+        logger.warning("story: планов не хватает, добираю {} копиями — в ролике "
+                       "будут повторы, стоит поднять story_max_shots", extra)
+        # Копии берём ОТ НАЧАЛА и вразбивку, а не подряд с конца. Раньше добор
+        # шёл с хвоста (`shots[-k-1]`), и копии ложились сплошной группой в
+        # финале: заказчик увидел пять почти одинаковых рукопожатий за минуту.
+        # Начало ролика зритель к финалу уже забыл, поэтому повтор оттуда не
+        # читается как зацикленный кадр.
+        # И РАССТАВЛЯЕМ их по всему ролику, а не дописываем в хвост. У добранного
+        # плана нет своего текста, значит закадровый голос идёт поверх него —
+        # то есть в середине он работает перебивкой, а сваленный в конец
+        # читается как «кончились идеи».
+        step = max(1, len(shots) // (extra + 1))
+        spread: list[Shot] = []
+        made = 0
+        for i, shot in enumerate(shots):
+            spread.append(shot)
+            if made < extra and i and i % step == 0:
+                src = shots[(made * step) % len(shots)]
+                # `product` обязателен: без него добранный план теряет и
+                # фотографии продукции, и описание этикетки, и проверку
+                # названия — хотя кадр у него ТОТ ЖЕ. Заказчик видел пустую
+                # этикетку на 1:50 пробы №36 и в хвосте пробы №39.
+                spread.append(Shot(
+                    idx=0, text="", image=src.image, product=src.product,
+                    motion=f"{src.motion} Wider framing, the camera drifts the other way.",
+                ))
+                made += 1
+        while made < extra:
+            src = shots[(made * step) % len(shots)]
+            spread.append(Shot(idx=0, text="", image=src.image, product=src.product,
+                               motion=f"{src.motion} Wider framing, the camera drifts "
+                                      f"the other way."))
+            made += 1
+        shots = [Shot(idx=i, text=s.text, image=s.image, product=s.product, motion=s.motion)
+                 for i, s in enumerate(spread)]
 
     durs = _allocate(shots, total)
 
@@ -444,8 +468,12 @@ async def run_story_pipeline(task_id: int) -> None:
             # Планов заказываем столько, чтобы каждый закрывался одним клипом:
             # оценка длительности речи ÷ комфортная длина плана.
             est_sec = len(brief) / CHARS_PER_SEC
+            # Просим столько планов, чтобы текст закрылся РАЗНЫМИ кадрами.
+            # Считаем по ПОТОЛКУ длины плана, а не по «комфортной» длине: при
+            # заниженной оценке не хватает планов, и добор идёт копиями — на
+            # «Презентации» так и вышло пять одинаковых рукопожатий подряд.
             want = max(6, min(settings.story_max_shots,
-                              math.ceil(est_sec / (settings.story_shot_max_sec - 2))))
+                              math.ceil(est_sec / settings.story_shot_max_sec) + 1))
             shots = await make_story(brief, min_shots=want,
                                      max_shots=settings.story_max_shots, note=note)
             plan.write_text(json.dumps(
