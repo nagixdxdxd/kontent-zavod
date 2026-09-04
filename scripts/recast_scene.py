@@ -105,11 +105,94 @@ SHOTS = {
     "wide_b": ("b", _wide("b")),
 }
 
+# Мастер-кадр, от которого пляшут остальные ракурсы. Заказчик выбрал вариант А
+# (04.09): продавец — молодой с первой фотографии.
+MASTER = ANGLES / "wide_a_new.png"
+SELLER = SELLER_A
+
+_SAME = (
+    "Same two men, same clothes, same couch, same room, same lamps and same warm lighting as "
+    "in the first reference image — only the camera moves. Each man's face must match his own "
+    "reference photographs exactly; do not blend the two men. "
+)
+
+# Ракурсы монтажа. Каждый снимается ОТ МАСТЕР-КАДРА: так зал и герои остаются
+# теми же, а меняется только точка съёмки — без этого каждый рез читался бы
+# джамп-катом.
+ANGLE_SHOTS: dict[str, tuple[str, list[Path]]] = {
+    "ots_left_fix": (
+        "Over-the-shoulder shot in a dark premium hookah lounge. The lounge owner sits across "
+        f"the low table facing the camera and speaks: {OWNER} The younger man's shoulder and "
+        "the back of his head are large and out of focus in the foreground on the left. "
+        + _SAME + JAR + " Cinematic photographic realism, natural skin texture, shallow depth "
+        "of field. NO signage, NO logo, NO lettering anywhere in frame.",
+        [MASTER, FACES / "owner_1.jpg", FACES / "owner_2.jpg", FACES / "seller_a_1.jpg"],
+    ),
+    "ots_right_fix": (
+        "Over-the-shoulder shot in a dark premium hookah lounge. The young tobacco brand "
+        f"representative sits across the low table facing the camera and speaks: {SELLER} "
+        "The OLDER man's shoulder and the back of his head are large and out of focus in the "
+        "foreground on the right — his dark hair greying at the temples is recognisable from "
+        "behind. " + _SAME + JAR + " Cinematic photographic realism, natural skin texture, "
+        "shallow depth of field. NO signage, NO logo, NO lettering anywhere in frame.",
+        [MASTER, FACES / "seller_a_1.jpg", FACES / "owner_1.jpg", FACES / "owner_3.jpg"],
+    ),
+    "react_owner": (
+        "Medium close-up of the lounge owner listening in silence, his lips closed, his gaze on "
+        f"his companion off camera, unhurried breathing and small nods: {OWNER} " + _SAME
+        + "Cinematic photographic realism, natural skin texture, shallow depth of field. NO "
+        "signage, NO logo, NO lettering anywhere in frame.",
+        [MASTER, FACES / "owner_1.jpg", FACES / "owner_2.jpg", FACES / "owner_3.jpg"],
+    ),
+    "react_manager": (
+        "Medium close-up of the young tobacco brand representative listening in silence, his "
+        "lips closed, his gaze on his companion off camera, a slight attentive nod: "
+        f"{SELLER} " + _SAME + "Cinematic photographic realism, natural skin texture, shallow "
+        "depth of field. NO signage, NO logo, NO lettering anywhere in frame.",
+        [MASTER, FACES / "seller_a_1.jpg"],
+    ),
+    # Запасной мастер-кадр длинного плана (`assets/dialog_wide.png`). Здесь
+    # герои развёрнуты В КАМЕРУ сильнее, чем на монтажном общем плане: по этому
+    # кадру отмеряются рамки ртов, а в профиль рта не видно и разметка врёт.
+    "wide_front": (
+        "Wide two-shot in a dark premium hookah lounge: two men sit side by side on the same "
+        "brown tufted leather Chesterfield couch, both turned THREE-QUARTERS TOWARD THE CAMERA "
+        "with their faces and mouths fully visible to the lens; they glance at each other only "
+        f"with their eyes and never turn into profile. On the right, the lounge owner: {OWNER} "
+        f"On the left, the young tobacco brand representative: {SELLER} " + _SAME + JAR
+        + " Locked-off tripod, static camera, cinematic photographic realism, natural skin "
+        "texture. NO signage, NO logo, NO lettering anywhere in frame.",
+        [MASTER, FACES / "owner_1.jpg", FACES / "owner_2.jpg", FACES / "seller_a_1.jpg"],
+    ),
+    "jar_insert": (
+        "Close-up insert of the low table in the same dark premium hookah lounge: the small "
+        "glass jar of tobacco from the product photographs stands on the wooden table beside a "
+        "glass of black tea, about 12 cm tall, its gold bail clamp and cream label catching the "
+        "warm lamplight. No hands, no faces. Shallow depth of field, cinematic photographic "
+        "realism. NO signage, NO logo, NO lettering anywhere in frame except the jar's own "
+        "label.",
+        [MASTER, PRODUCT / "jar20_real_side.jpg", LOCATION / "lounge_1.jpg"],
+    ),
+    "jar_open": (
+        "Close-up insert: a man's hands lift the glass lid off the small tobacco jar on the "
+        "wooden table in the same dark premium hookah lounge, dark moist tobacco visible "
+        "inside. Only hands in frame, no faces. Shallow depth of field, cinematic photographic "
+        "realism. NO signage, NO logo, NO lettering anywhere in frame except the jar's own "
+        "label.",
+        [MASTER, PRODUCT / "jar20_real_hands.jpg", PRODUCT / "jar20_real_side.jpg"],
+    ),
+}
+
 
 async def _one(name: str) -> Path:
-    seller, prompt = SHOTS[name]
+    if name in SHOTS:
+        seller, prompt = SHOTS[name]
+        refs = _refs(seller)
+    else:
+        prompt, paths = ANGLE_SHOTS[name]
+        refs = [p.read_bytes() for p in paths]
     logger.info("recast: снимаю {}", name)
-    data = await higgsfield_mcp.image(prompt, aspect="16:9", refs=_refs(seller))
+    data = await higgsfield_mcp.image(prompt, aspect="16:9", refs=refs)
     dest = ANGLES / f"{name}_new.png"
     dest.write_bytes(data)
     logger.info("recast: {} готов, {} КБ", dest.name, len(data) // 1024)
@@ -117,9 +200,10 @@ async def _one(name: str) -> Path:
 
 
 async def main() -> None:
-    for name in sys.argv[1:] or list(SHOTS):
-        if name not in SHOTS:
-            raise SystemExit(f"нет такого кадра: {name}; есть {', '.join(SHOTS)}")
+    known = {**SHOTS, **ANGLE_SHOTS}
+    for name in sys.argv[1:] or list(ANGLE_SHOTS):
+        if name not in known:
+            raise SystemExit(f"нет такого кадра: {name}; есть {', '.join(known)}")
         await _one(name)
 
 

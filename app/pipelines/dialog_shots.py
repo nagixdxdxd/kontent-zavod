@@ -54,9 +54,12 @@ WIDE_ANGLE = "wide_jar"
 REACT = {"owner": "react_owner", "manager": "react_manager"}
 INSERTS = ("insert_jar", "insert_open")
 
+# Как герои одеты НА РАКУРСАХ. Описание обязано совпадать с кадром: пока здесь
+# стояла «серая футболка» от прежних, выдуманных героев, модель переодевала
+# продавца посреди реплики.
 _WHO = {
-    "owner": "the older bearded man in the dark green shirt",
-    "manager": "the younger man in the grey t-shirt",
+    "owner": "the older man with the salt-and-pepper beard in the dark green shirt",
+    "manager": "the younger man with the short dark beard, in a dark jacket over a white shirt",
 }
 _OTHER = {"owner": "manager", "manager": "owner"}
 
@@ -67,8 +70,10 @@ _JAR = ("The small glass jar of tobacco stays exactly where it is on the table a
         "its real size — about 12 cm tall, no bigger than the tea glass beside it. Nobody "
         "touches it. ")
 _STAGE = (
-    "Dim hookah lounge, warm table lamps, hookah smoke drifting, guests talking quietly in "
-    "the deep background. The men behave like real people in an unhurried evening "
+    "The premium dark hookah lounge from the reference frame: brown tufted leather Chesterfield "
+    "couches, black panelled walls with slim gold trim, marble inserts, a crystal chandelier "
+    "and warm amber sconces, hookah smoke drifting. The men behave like real people in an "
+    "unhurried evening "
     "conversation: relaxed posture, easy natural gestures, unforced expressions. One "
     "continuous shot, documentary realism, natural skin texture. No cuts, no scene change."
 )
