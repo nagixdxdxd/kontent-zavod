@@ -48,6 +48,8 @@ FPS = 24
 WORK_ROOT = Path(__file__).resolve().parents[2] / "test_output" / "tasks"
 # Фотографии реальной продукции, снятые заказчиком.
 PRODUCT_DIR = Path(__file__).resolve().parents[2] / "assets" / "product"
+# Снимки заведения заказчика: ролики должны идти в ЕГО зале, а не в придуманном.
+LOCATION_DIR = Path(__file__).resolve().parents[2] / "assets" / "location"
 # Русская речь идёт примерно 14 знаков в секунду — по этой оценке считаем,
 # сколько планов заказать, ещё до синтеза.
 CHARS_PER_SEC = 14.0
@@ -149,6 +151,20 @@ async def product_refs() -> list[bytes]:
     client = await image_refs()
     static = [p.read_bytes() for p in sorted(PRODUCT_DIR.glob("*.jpg"))]
     return (client + static)[:6]
+
+
+def location_refs() -> list[bytes]:
+    """Снимки зала заказчика — подкладываются в планы БЕЗ товара.
+
+    Словами лаунж описан в задании сценариста, но одного описания мало: «тёмная
+    премиальная кальянная» модель понимает как угодно, и каждый план выходил в
+    новом помещении. Фотографии держат зал тем же самым — тот же приём, что с
+    лицами героев и с банкой.
+
+    В товарные планы их НЕ добавляем: там уже шесть фотографий продукции, а
+    дальше внимание модели размывается и банка теряется.
+    """
+    return [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
 
 
 # Сколько раз пересматриваем кадр, если на банке не читается название. Кадр
@@ -291,7 +307,7 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
     if not still.exists():
         still.write_bytes(
             await _readable_still(look, await product_refs()) if jar_in_frame
-            else await media.image(look, aspect="16:9", refs=None)
+            else await media.image(look, aspect="16:9", refs=location_refs() or None)
         )
 
     motion = shot.motion
