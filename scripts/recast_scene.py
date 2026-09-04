@@ -99,9 +99,12 @@ def _refs(seller: str) -> list[bytes]:
     names = [FACES / f"owner_{i}.jpg" for i in (1, 2, 3)]
     names.append(FACES / f"seller_{seller}_1.jpg")
     names += [LOCATION / "lounge_1.jpg", LOCATION / "lounge_4.jpg"]
-    jar = PRODUCT / "ac_wto_jar_side.jpg"
-    if jar.exists():
-        names.append(jar)
+    # Печать на крышке видна только на макро-кадре: на виде сбоку она лежит
+    # плашмя и в ссылку не попадает — из-за этого банка в ролике выходила без
+    # печати, и заказчик 05.09 сказал, что она «вообще не изменилась».
+    for jar in (PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "ac_wto_jar_side.jpg"):
+        if jar.exists():
+            names.append(jar)
     return [p.read_bytes() for p in names]
 
 
@@ -199,13 +202,27 @@ ANGLE_SHOTS: dict[str, tuple[str, list[Path]]] = {
 }
 
 
+# Второй вариант того же ракурса. Возврат на ракурс с ТОГО ЖЕ исходника даёт ту
+# же картинку — на ролике задачи 53 разница кадров между заходами была 0.03 из
+# единицы, и заказчик увидел зацикленную гифку. Вариант снимается чуть с другой
+# точки, монтаж чередует его с основным.
+_VARIANT = (
+    " The camera stands a little further to the side and slightly lower than in the reference "
+    "frame, so the background falls differently behind him — but it is the same room, the same "
+    "couch, the same men and the same light."
+)
+
+
 async def _one(name: str) -> Path:
-    if name in SHOTS:
-        seller, prompt = SHOTS[name]
+    base = name[:-3] if name.endswith("_v2") else name
+    if base in SHOTS:
+        seller, prompt = SHOTS[base]
         refs = _refs(seller)
     else:
-        prompt, paths = ANGLE_SHOTS[name]
+        prompt, paths = ANGLE_SHOTS[base]
         refs = [p.read_bytes() for p in paths]
+    if name.endswith("_v2"):
+        prompt += _VARIANT
     logger.info("recast: снимаю {}", name)
     data = await higgsfield_mcp.image(prompt, aspect="16:9", refs=refs)
     dest = ANGLES / f"{name}_new.png"
@@ -217,7 +234,8 @@ async def _one(name: str) -> Path:
 async def main() -> None:
     known = {**SHOTS, **ANGLE_SHOTS}
     for name in sys.argv[1:] or list(ANGLE_SHOTS):
-        if name not in known:
+        base = name[:-3] if name.endswith("_v2") else name
+        if base not in known:
             raise SystemExit(f"нет такого кадра: {name}; есть {', '.join(known)}")
         await _one(name)
 

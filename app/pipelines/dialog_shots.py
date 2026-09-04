@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +46,16 @@ FPS = 24
 # показываем целиком, длинную — режем на видимую часть и перебивки.
 MIN_SHOT = 4.0
 MAX_SAY = 6.0
+
+
+def ask_seconds(seconds: float) -> int:
+    """Сколько секунд просить у модели под план длиной `seconds`.
+
+    Целое число и не меньше четырёх — короче модель просто не снимает. Лишнее
+    потом отрезается, и платим мы всё равно за минимум: 2.4-секундный план
+    стоит столько же, сколько четырёхсекундный.
+    """
+    return max(int(MIN_SHOT), math.ceil(seconds - 1e-6))
 
 # Ракурсы под говорящего. Через плечо — основа, общий даёт передышку.
 SPEAK_ANGLE = {"owner": "ots_left_fix", "manager": "ots_right_fix"}
@@ -142,26 +153,66 @@ def plan(turns: list[Turn], seconds: list[float]) -> list[Shot]:
     return shots
 
 
-def _prompt(turn: Turn, angle: str) -> str:
+# Чем один заход на ракурс отличается от следующего. Без этого возврат на тот
+# же ракурс давал ТУ ЖЕ картинку: замер по ролику задачи 53 — средняя разница
+# кадров между планами одного ракурса 0.03–0.09 при шкале 0..1, то есть кадр
+# буквально повторялся. Заказчик увидел это как «зацикленные анимации».
+_MOVES = (
+    "The camera drifts slowly to the left and settles.",
+    "The camera pushes in a few centimetres.",
+    "The camera drifts slowly to the right and settles.",
+    "The camera eases back a little, widening the frame.",
+)
+_BEATS = (
+    "He leans forward slightly as he speaks.",
+    "He sits back and gestures with an open hand.",
+    "He tilts his head and lifts his eyebrows on the key word.",
+    "He turns a little more toward his companion as he talks.",
+)
+
+
+def _prompt(turn: Turn, angle: str, take: int = 0) -> str:
+    """Задание на съёмку. `take` — какой это по счёту заход на тот же ракурс.
+
+    От захода к заходу меняются движение камеры и пластика героя: иначе модель
+    оживляет один и тот же кадр одинаково, и монтаж читается как зацикленная
+    гифка.
+    """
     speaker = _WHO[turn.who]
+    move = _MOVES[take % len(_MOVES)]
+    beat = _BEATS[take % len(_BEATS)]
     if angle == WIDE_ANGLE:
         frame = (f"Wide two-shot from table level: {speaker} speaks, {turn.mood}, his lips "
                  f"move in sync with the audio track, while {_WHO[_OTHER[turn.who]]} listens "
-                 f"beside him. Slow dolly in. ")
+                 f"beside him. {move} {beat} ")
     else:
         frame = (f"Over-the-shoulder shot: {speaker} speaks to his companion, {turn.mood}, "
                  f"his lips move in sync with the audio track, easy natural gestures. The "
                  f"other man's shoulder and the back of his head stay large and out of focus "
-                 f"in the foreground. Camera drifts a few centimetres sideways, so the "
-                 f"background shifts behind him. ")
+                 f"in the foreground. {move} {beat} ")
     return frame + _JAR + _LISTEN + " " + _STAGE
 
 
-async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int) -> Path:
+def still_for(source: str, take: int) -> Path:
+    """Исходный кадр ракурса. Если сняты варианты — чередуем их по заходам."""
+    variants = sorted(ANGLES.glob(f"{source}_v*.png"))
+    if not variants:
+        return ANGLES / f"{source}.png"
+    pool = [ANGLES / f"{source}.png", *variants]
+    return pool[take % len(pool)]
+
+
+async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
+                 take: int = 0) -> Path:
     """Речевой план: снимаем ровно ту часть реплики, где героя видно.
 
     Платим за показанные секунды, а не за всю реплику: остальное закрывают
     перебивки, которые уже сняты и ничего не стоят.
+
+    Модель отдаёт ЦЕЛЫЕ секунды и не меньше четырёх: на ролике задачи 53 план в
+    2.4 с вернулся четырёхсекундным, а дорожка склеена из точных длительностей —
+    картинка уехала от звука и дальше накапливала расхождение. Поэтому просим
+    целое число секунд, а вернувшийся клип РЕЖЕМ до запланированной длины.
     """
     dest = work / f"shot_{n:02d}.mp4"
     if dest.exists():
@@ -170,11 +221,23 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int) -> Pat
     if not part.exists():
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
                           "-t", f"{shot.seconds:.2f}", "-ar", "44100", "-ac", "1", str(part))
-    logger.info("dialog: план {:02d} — реплика {}, {}, {:.1f}с",
-                n, shot.turn, shot.source, shot.seconds)
-    dest.write_bytes(await higgsfield_mcp.animate_speaking(
-        (ANGLES / f"{shot.source}.png").read_bytes(), part.read_bytes(),
-        _prompt(turn, shot.source), duration=shot.seconds))
+    still = still_for(shot.source, take)
+    logger.info("dialog: план {:02d} — реплика {}, {}, {:.1f}с (заход {}, кадр {})",
+                n, shot.turn, shot.source, shot.seconds, take, still.name)
+    raw = work / f"raw_{n:02d}.mp4"
+    if not raw.exists():
+        raw.write_bytes(await higgsfield_mcp.animate_speaking(
+            still.read_bytes(), part.read_bytes(),
+            _prompt(turn, shot.source, take), duration=ask_seconds(shot.seconds)))
+    got = (await probe(raw)).duration_sec
+    if got + 0.05 < shot.seconds:
+        logger.warning("dialog: план {:02d} вернулся короче плана — {:.2f}с вместо {:.2f}с",
+                       n, got, shot.seconds)
+    await run_checked(
+        "ffmpeg", "-y", "-v", "error", "-i", str(raw), "-t", f"{shot.seconds:.2f}",
+        "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p", "-an",
+        "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(dest),
+    )
     return dest
 
 
@@ -199,10 +262,17 @@ async def build(turns: list[Turn], voices: list[Path], seconds: list[float],
     # Один и тот же кусок перебивки, показанный дважды, бросается в глаза —
     # поэтому каждый раз берём её с нового места.
     used: dict[str, float] = {}
+    # Который раз подряд мы возвращаемся на этот ракурс. От этого числа зависят
+    # движение камеры, пластика героя и выбор варианта исходного кадра — иначе
+    # каждый возврат даёт ту же самую картинку.
+    takes: dict[str, int] = {}
     out: list[Path] = []
     for n, shot in enumerate(shots):
         if shot.kind == "say":
-            out.append(await _shoot(shot, turns[shot.turn], voices[shot.turn], work, n))
+            take = takes.get(shot.source, 0)
+            takes[shot.source] = take + 1
+            out.append(await _shoot(shot, turns[shot.turn], voices[shot.turn],
+                                    work, n, take))
             continue
         src = BROLL / f"{shot.source}.mp4"
         have = (await probe(src)).duration_sec
