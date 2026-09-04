@@ -34,6 +34,11 @@ CATALOG: tuple[Voice, ...] = (
     # южной внешности. 28.08 заказчик передумал: владелец говорит голосом Denis
     # (пин в .env, ELEVENLABS_VOICE_ID_PARTNER), а Gogi остаётся запасным на
     # случай, если южный говор понадобится снова.
+    # Выбор заказчика 04.09 под новых героев: Fuad владельцу, Nik продавцу.
+    # Оба прибиты в .env, здесь они ради имён в логах и на случай, если пин
+    # снимут.
+    Voice("dWNEQ4rqRY6thcusuDyq", "Fuad", "male", "middle", "calm", True, "south"),
+    Voice("6KFibqPgTIYbhbJyJ4eD", "Nik", "male", "young", "lively", True),
     Voice("XNrB7jz2HCkpU5yK08kP", "Gogi", "male", "old", "calm", True, "south"),
     Voice("xdADm9fX0hNasTe0AGW0", "Alex Diachenko", "male", "old", "calm", True),
     Voice("rQOBu7YxCDxGiFdTm28w", "Artem Lebedev", "male", "middle", "lively", True),
