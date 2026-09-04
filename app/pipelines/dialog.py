@@ -204,7 +204,7 @@ async def _voice(turn: Turn, work: Path) -> tuple[Path, float]:
         # или обрывом — то, на что жаловался заказчик по ролику задачи 14.
         mp3.write_bytes(await voice.speak(turn.text, voice_id, speaker=speaker))
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(mp3),
-                          "-ar", "44100", "-ac", "1", str(wav))
+                          "-af", voice.LOUDNORM, "-ar", "44100", "-ac", "1", str(wav))
     return wav, (await probe(wav)).duration_sec
 
 

@@ -60,12 +60,17 @@ ROOM = (
     "There is NO signage, NO logo and NO lettering anywhere in the room — not on the walls, "
     "not on the screens, not on the furniture."
 )
-# Банка задаётся В САНТИМЕТРАХ: без этого модель раздувала её до бочки.
+# Банка описана по съёмке 30.06: приземистая, золотая печать НА КРЫШКЕ,
+# чёрно-золотая этикетка. Размер держим сравнением со стаканом — в сантиметрах
+# модель считает плохо, а «крупно на переднем плане» раздувало её до бочки.
 JAR = (
-    "On the low table in front of them stands the real product from the product photograph: a "
-    "small glass jar of tobacco with a gold bail clamp and a cream label, about 12 cm tall, no "
-    "bigger than the tea glass beside it. Two glasses of black tea stand next to it. Nobody "
-    "touches the jar."
+    "On the low table in front of them stands the real product from the product photographs: a "
+    "small SQUAT glass jar of tobacco, wider than it is tall, no bigger than the tea glass "
+    "beside it. A gold wire bail clamp holds its clear glass lid; on top of the lid sits a "
+    "round gold medallion with a black ring reading WORLD TOBACCO ORIGINAL in gold and EXTRACT "
+    "in red; its body wears a black label with ornate gold borders and gold serif capitals. "
+    "Dark moist tobacco shows through the glass. Two glasses of black tea stand next to it. "
+    "Nobody touches the jar."
 )
 # Оба сидят ЛИЦОМ В КАМЕРУ на одном диване. Это не вкусовщина: в профиль
 # липсинк ломается — рта почти не видно, и модель открывает его невпопад. На
@@ -94,7 +99,7 @@ def _refs(seller: str) -> list[bytes]:
     names = [FACES / f"owner_{i}.jpg" for i in (1, 2, 3)]
     names.append(FACES / f"seller_{seller}_1.jpg")
     names += [LOCATION / "lounge_1.jpg", LOCATION / "lounge_4.jpg"]
-    jar = PRODUCT / "jar20_real_side.jpg"
+    jar = PRODUCT / "ac_wto_jar_side.jpg"
     if jar.exists():
         names.append(jar)
     return [p.read_bytes() for p in names]
@@ -106,8 +111,9 @@ SHOTS = {
 }
 
 # Мастер-кадр, от которого пляшут остальные ракурсы. Заказчик выбрал вариант А
-# (04.09): продавец — молодой с первой фотографии.
-MASTER = ANGLES / "wide_a_new.png"
+# (04.09): продавец — молодой с первой фотографии. Это уже боевой общий план —
+# пересъём любого ракурса обязан попадать именно в него.
+MASTER = ANGLES / "wide_jar.png"
 SELLER = SELLER_A
 
 _SAME = (
@@ -164,22 +170,31 @@ ANGLE_SHOTS: dict[str, tuple[str, list[Path]]] = {
         "texture. NO signage, NO logo, NO lettering anywhere in frame.",
         [MASTER, FACES / "owner_1.jpg", FACES / "owner_2.jpg", FACES / "seller_a_1.jpg"],
     ),
+    # Планы-детали — единственное место, где банку видно вплотную, поэтому здесь
+    # она описана до печати на крышке. Ссылки идут макро-съёмкой 30.06.
     "jar_insert": (
-        "Close-up insert of the low table in the same dark premium hookah lounge: the small "
-        "glass jar of tobacco from the product photographs stands on the wooden table beside a "
-        "glass of black tea, about 12 cm tall, its gold bail clamp and cream label catching the "
-        "warm lamplight. No hands, no faces. Shallow depth of field, cinematic photographic "
-        "realism. NO signage, NO logo, NO lettering anywhere in frame except the jar's own "
-        "label.",
-        [MASTER, PRODUCT / "jar20_real_side.jpg", LOCATION / "lounge_1.jpg"],
+        "Close-up insert of the low table in the same dark premium hookah lounge: the real "
+        "product from the product photographs stands on the wooden table beside a glass of "
+        "black tea — a small SQUAT glass jar of tobacco, wider than it is tall, no bigger than "
+        "the tea glass. A gold wire bail clamp holds its clear glass lid, and ON TOP OF THE LID "
+        "sits a round gold medallion: a scalloped gold rim, a black ring reading WORLD TOBACCO "
+        "ORIGINAL in gold serif capitals with EXTRACT in RED, a small crest in the centre. Its "
+        "body wears a BLACK label with ornate gold borders reading CIGAR TOBACCO above, MEXICO "
+        "large in the middle, HOOKAHCIGAR below. Warm lamplight catches the gold. No hands, no "
+        "faces. Shallow depth of field, cinematic photographic realism. NO signage and NO "
+        "lettering anywhere in frame except the jar's own label.",
+        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "ab_wto_jar_top.jpg",
+         PRODUCT / "ac_wto_jar_side.jpg", MASTER, LOCATION / "lounge_1.jpg"],
     ),
     "jar_open": (
-        "Close-up insert: a man's hands lift the glass lid off the small tobacco jar on the "
-        "wooden table in the same dark premium hookah lounge, dark moist tobacco visible "
-        "inside. Only hands in frame, no faces. Shallow depth of field, cinematic photographic "
-        "realism. NO signage, NO logo, NO lettering anywhere in frame except the jar's own "
-        "label.",
-        [MASTER, PRODUCT / "jar20_real_hands.jpg", PRODUCT / "jar20_real_side.jpg"],
+        "Close-up insert: a man's hands lift the clear glass lid — the one with the round gold "
+        "WORLD TOBACCO ORIGINAL medallion on it — off the small squat tobacco jar on the wooden "
+        "table in the same dark premium hookah lounge, dark moist tobacco visible inside, the "
+        "gold bail clamp swung open, the black-and-gold label facing the camera. Only hands in "
+        "frame, no faces. Shallow depth of field, cinematic photographic realism. NO signage "
+        "and NO lettering anywhere in frame except the jar's own label.",
+        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "ad_wto_jar_hands.jpg",
+         PRODUCT / "ac_wto_jar_side.jpg", MASTER],
     ),
 }
 

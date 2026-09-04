@@ -66,9 +66,15 @@ _OTHER = {"owner": "manager", "manager": "owner"}
 # Размер банки задаём В САНТИМЕТРАХ. Пока в задании стояло «крупно на переднем
 # плане», модель раздувала её до размера бочки — заказчик это и забраковал.
 # Предмет на переднем плане держит объём положением, а не размером.
+# Банка описана по съёмке 30.06 (`assets/product/aa_wto_jar_lid_medallion.jpg`):
+# приземистая, с золотой печатью НА КРЫШКЕ и чёрно-золотой этикеткой. Пока
+# печати не было в описании, модель рисовала пустую стеклянную крышку и
+# кремовую этикетку — заказчик такую банку своей не признал.
 _JAR = ("The small glass jar of tobacco stays exactly where it is on the table and keeps "
-        "its real size — about 12 cm tall, no bigger than the tea glass beside it. Nobody "
-        "touches it. ")
+        "its real size — squat, wider than it is tall, no bigger than the tea glass beside "
+        "it. A gold wire bail clamp holds its clear glass lid, a round gold medallion sits "
+        "on top of the lid, and its body wears a black label with ornate gold borders. "
+        "Nobody touches it. ")
 _STAGE = (
     "The premium dark hookah lounge from the reference frame: brown tufted leather Chesterfield "
     "couches, black panelled walls with slim gold trim, marble inserts, a crystal chandelier "

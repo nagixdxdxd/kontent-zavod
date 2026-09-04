@@ -103,7 +103,7 @@ def _human(exc: Exception) -> str:
 # Банка СТЕКЛЯННАЯ — уточнено заказчиком 18.08. Раньше в описании допускались
 # оба варианта, и модель выбирала сама: на пробных кадрах вышли и жестянка, и
 # стекло. Пропорции и замок описаны по реальной съёмке 30.06 (`assets/product/
-# jar20_real_side.jpg`): «gold seal lid» модель читала как крышку жестянки, а без
+# ac_wto_jar_side.jpg`): «gold seal lid» модель читала как крышку жестянки, а без
 # указания высоты рисовала шайбу — заказчик 18.08: «у нас они более узкие, более
 # высокие, на видео иногда как шайбы».
 _SCALE = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held by a "
@@ -114,7 +114,11 @@ _SCALE = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held 
           "cylinder, never a slim tube. It fits between two fingers. Keep a hand or a "
           "glass in frame for scale. Not a metal tin, not a screw cap. "
           "ONE jar only, standing upright, close to camera and facing it square, "
-          "filling at least a third of the frame height. Its black-and-gold label reads, "
+          "filling at least a third of the frame height. "
+          "ON TOP OF THE GLASS LID sits a round gold foil medallion: a scalloped gold "
+          "rim, a black ring bearing WORLD TOBACCO ORIGINAL in gold serif capitals with "
+          "the word EXTRACT in RED, and a small dark crest in the centre. "
+          "Its label is BLACK with ornate gold borders and reads, "
           "in gold serif capitals, CIGAR TOBACCO on the top line and HOOKAHCIGAR on the "
           "bottom line, with the sharp readable word MEXICO large between them, framed "
           "by a thin gold ornamental border. Every letter is crisp and fully legible.")
@@ -284,7 +288,7 @@ async def _voice(text: str, work: Path) -> tuple[Path, float]:
             await voice.speak(text, settings.story_voice_id, speaker="narrator")
         )
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(mp3),
-                          "-ar", "44100", "-ac", "1", str(wav))
+                          "-af", voice.LOUDNORM, "-ar", "44100", "-ac", "1", str(wav))
     return wav, (await probe(wav)).duration_sec
 
 
