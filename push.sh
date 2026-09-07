@@ -14,7 +14,7 @@ APP_DIR=/home/gnomeuser/kontent-zavod
 # ВНИМАНИЕ: в переменной $SSH кавычки вокруг пароля НЕ ставить — при раскрытии
 # переменной шелл их не перепарсивает, и sshpass получает пароль с кавычками.
 export GIT_SSH_COMMAND="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no"
-SSH="sshpass -p Admin12345 ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.98"
+SSH="sshpass -p Admin12345 ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.191"
 
 echo ">>> .env на сервер (отдельно от git)"
 # --itemize-changes: узнаём, реально ли .env поменялся. Правка .env требует
@@ -22,7 +22,7 @@ echo ">>> .env на сервер (отдельно от git)"
 # создании, restart её не подхватывает.
 ENV_CHANGED=$(sshpass -p 'Admin12345' rsync -az --itemize-changes \
   -e "ssh -o StrictHostKeyChecking=no" \
-  .env "gnomeuser@213.155.9.98:$APP_DIR/.env")
+  .env "gnomeuser@213.155.9.191:$APP_DIR/.env")
 
 BEFORE=$(git ls-remote "$REMOTE" refs/heads/main | awk '{print $1}')
 echo ">>> git push $REMOTE main (было: ${BEFORE:-первый пуш})"
