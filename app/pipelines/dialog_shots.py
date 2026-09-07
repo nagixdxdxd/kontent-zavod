@@ -28,11 +28,12 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 from loguru import logger
 
 from app.agents.dialog import Turn
 from app.config import settings
-from app.integrations import higgsfield_mcp
+from app.integrations import higgsfield_mcp, replicate
 from app.montage.ffmpeg import probe, run_checked
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -190,9 +191,15 @@ def _prompt(turn: Turn, angle: str, take: int = 0) -> str:
     move = _MOVES[take % len(_MOVES)]
     beat = _BEATS[take % len(_BEATS)]
     if angle == WIDE_ANGLE:
+        # Лицом в камеру — не вкусовщина: на общем плане задачи 53 модель
+        # развернула обоих в профиль друг к другу, и губы стало не прочитать
+        # ни глазом, ни липсинку (см. project_dialog_solo_recipe: профиль
+        # ломает синхрон у трёх моделей подряд).
         frame = (f"Wide two-shot from table level: {speaker} speaks, {turn.mood}, his lips "
                  f"move in sync with the audio track, while {_WHO[_OTHER[turn.who]]} listens "
-                 f"beside him. {move} {beat} ")
+                 f"beside him. Both men keep their faces toward the camera, shoulders square "
+                 f"to the lens, mouths fully visible; they glance at each other only with "
+                 f"their eyes and never turn their heads into profile. {move} {beat} ")
     else:
         frame = (f"Over-the-shoulder shot: {speaker} speaks to his companion, {turn.mood}, "
                  f"his lips move in sync with the audio track, easy natural gestures. The "
@@ -254,9 +261,46 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
     if got + 0.05 < LEAD + shot.seconds:
         logger.warning("dialog: план {:02d} вернулся короче плана — {:.2f}с вместо {:.2f}с",
                        n, got, LEAD + shot.seconds)
+    cut = work / f"cut_{n:02d}.mp4"
     await run_checked(
         "ffmpeg", "-y", "-v", "error", "-ss", f"{LEAD:.2f}", "-i", str(raw),
         "-t", f"{shot.seconds:.2f}",
+        "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p", "-an",
+        "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(cut),
+    )
+    if not settings.dialog_lipsync_pass:
+        cut.rename(dest)
+        return dest
+    say = work / f"say_{n:02d}.wav"
+    await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
+                      "-t", f"{shot.seconds:.2f}", "-ar", "44100", "-ac", "1", str(say))
+    return await _lipsync_pass(cut, say, dest, shot.seconds, n)
+
+
+async def _lipsync_pass(cut: Path, say: Path, dest: Path, seconds: float, n: int) -> Path:
+    """Губы по дорожке поверх снятого плана.
+
+    Нативная речь модели двигает рот примерно в такт, но не складывает слова:
+    покадровый разбор 07.09 — губные п/б/м сомкнуты в 5 случаях из 9, и рот
+    «говорит» в тишине так же, как в речи. Липсинк-модель рисует губы по самой
+    дорожке: 8 из 9, а сдвига нет по построению, потому что кадр и звук у неё
+    один и тот же отрезок. Отказ модели план не роняет — остаётся снятый.
+    """
+    synced = dest.with_name(f"sync_{n:02d}.mp4")
+    if not synced.exists():
+        try:
+            async with httpx.AsyncClient(timeout=180.0) as client:
+                vid_url = await replicate.upload(client, cut.read_bytes(), cut.name)
+                aud_url = await replicate.upload(client, say.read_bytes(), say.name)
+            synced.write_bytes(await replicate.lipsync(vid_url, aud_url, label=f"план {n:02d}"))
+        except Exception as exc:  # noqa: BLE001 — внешняя модель, падает изнутри
+            logger.error("dialog: липсинк плана {:02d} не вышел, беру снятый: {}",
+                         n, str(exc)[:160])
+            cut.rename(dest)
+            return dest
+    # Модель отдаёт свой контейнер и свою длину — приводим к общему знаменателю.
+    await run_checked(
+        "ffmpeg", "-y", "-v", "error", "-i", str(synced), "-t", f"{seconds:.2f}",
         "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p", "-an",
         "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(dest),
     )
