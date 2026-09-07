@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from app.agents.dialog import Turn
 from app.pipelines.dialog_shots import (
+    MIN_REST,
     MAX_SAY,
     REACT,
     SPEAK_ANGLE,
@@ -63,10 +64,21 @@ def test_short_turn_is_not_chopped() -> None:
 
 
 def test_speaker_is_never_held_too_long() -> None:
-    """Одно лицо не держим дольше положенного — глаз устаёт."""
+    """Одно лицо не держим дольше положенного — глаз устаёт.
+
+    Исключение — хвост короче `MIN_REST`: его говорящий дорассказывает сам,
+    потому что перебивка в полсекунды читается как случайно вылезший клип.
+    """
     for total in (7.0, 9.0, 11.0, 15.0):
         say = next(s for s in plan(_turns("owner"), [total]) if s.kind == "say")
-        assert say.seconds <= MAX_SAY
+        assert say.seconds <= MAX_SAY + MIN_REST
+
+
+def test_short_tail_is_not_a_flash_cut() -> None:
+    """Реплика 6.6 с — один план, а не 6 с + реакция на 0.6 с."""
+    shots = plan(_turns("owner"), [6.63])
+    assert [s.kind for s in shots] == ["say"]
+    assert abs(shots[0].seconds - 6.63) < 0.01
 
 
 def test_shots_cover_the_whole_dialogue() -> None:

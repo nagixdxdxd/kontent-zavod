@@ -47,6 +47,8 @@ FPS = 24
 # показываем целиком, длинную — режем на видимую часть и перебивки.
 MIN_SHOT = 4.0
 MAX_SAY = 6.0
+# Короче этого перебивка не ставится — говорящий дорассказывает сам.
+MIN_REST = 1.5
 
 
 # Разгон модели. Первые кадры клипа — ещё почти исходный стилл: на ролике задачи
@@ -110,6 +112,14 @@ _LISTEN = (
 )
 
 
+# Головы на общем плане (по `wide_jar.png`, 1920×1080): x, y, w, h. Нужны,
+# чтобы закрыть рот СЛУШАЮЩЕМУ: модель речи открывает рот обоим (на ролике
+# 07.09 владелец «говорил» вместе с продавцом на 24-й секунде), а липсинк по
+# дорожке ведёт все лица в кадре. Слушающему делаем свой проход с тишиной по
+# кропу его головы и вклеиваем обратно овальной маской.
+WIDE_HEADS = {"manager": (364, 298, 520, 460), "owner": (1070, 312, 520, 460)}
+
+
 @dataclass(frozen=True)
 class Shot:
     """Один план готового ролика."""
@@ -143,9 +153,10 @@ def plan(turns: list[Turn], seconds: list[float]) -> list[Shot]:
         # напоминание, где герои сидят. Первая реплика общей не бывает никогда.
         angle = WIDE_ANGLE if i and i % 3 == 2 else SPEAK_ANGLE[turn.who]
         say = min(MAX_SAY, total)
-        # Хвост короче полусекунды планом не считается — мелькнёт и пропадёт.
-        # Полсекунды же вполне план: в образце самый короткий именно такой.
-        if total - say < 0.6:
+        # Хвост короче полутора секунд планом не считается — мелькнёт и
+        # пропадёт: на ролике 07.09 реакция в 0.63 с на 26-й секунде читалась
+        # как «вылез какой-то клип». Заказчик назвал это дефектом.
+        if total - say < MIN_REST:
             say = total
         shots.append(Shot("say", angle, i, round(say, 2)))
 
@@ -274,10 +285,12 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
     say = work / f"say_{n:02d}.wav"
     await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
                       "-t", f"{shot.seconds:.2f}", "-ar", "44100", "-ac", "1", str(say))
-    return await _lipsync_pass(cut, say, dest, shot.seconds, n)
+    listener = _OTHER[turn.who] if shot.source == WIDE_ANGLE else None
+    return await _lipsync_pass(cut, say, dest, shot.seconds, n, listener=listener)
 
 
-async def _lipsync_pass(cut: Path, say: Path, dest: Path, seconds: float, n: int) -> Path:
+async def _lipsync_pass(cut: Path, say: Path, dest: Path, seconds: float, n: int,
+                        *, listener: str | None = None) -> Path:
     """Губы по дорожке поверх снятого плана.
 
     Нативная речь модели двигает рот примерно в такт, но не складывает слова:
@@ -298,6 +311,8 @@ async def _lipsync_pass(cut: Path, say: Path, dest: Path, seconds: float, n: int
                          n, str(exc)[:160])
             cut.rename(dest)
             return dest
+    if listener:
+        synced = await _hush_listener(synced, seconds, n, listener)
     # Модель отдаёт свой контейнер и свою длину — приводим к общему знаменателю.
     await run_checked(
         "ffmpeg", "-y", "-v", "error", "-i", str(synced), "-t", f"{seconds:.2f}",
@@ -305,6 +320,50 @@ async def _lipsync_pass(cut: Path, say: Path, dest: Path, seconds: float, n: int
         "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(dest),
     )
     return dest
+
+
+async def _hush_listener(synced: Path, seconds: float, n: int, who: str) -> Path:
+    """Закрыть рот слушающему на общем плане: липсинк его головы под тишину.
+
+    Кроп головы → липсинк с немой дорожкой той же длины → обратно в кадр
+    овальной растушёванной маской (см. `headswap.feather_mask`: прямые края
+    читаются рамкой). Любой сбой — оставляем как есть: план с говорящим
+    слушателем хуже, чем без него, но лучше, чем ничего.
+    """
+    from app.montage.headswap import feather_mask
+
+    x, y, w, h = WIDE_HEADS[who]
+    work = synced.parent
+    crop = work / f"hush_{n:02d}_crop.mp4"
+    quiet = work / f"hush_{n:02d}_silence.wav"
+    patch = work / f"hush_{n:02d}_sync.mp4"
+    mask = work / f"hush_{n:02d}_mask.png"
+    out = work / f"hush_{n:02d}.mp4"
+    if out.exists():
+        return out
+    try:
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(synced), "-t", f"{seconds:.2f}",
+                          "-vf", f"scale={SIZE[0]}:{SIZE[1]},crop={w}:{h}:{x}:{y},fps={FPS}",
+                          "-an", "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(crop))
+        await run_checked("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                          "anullsrc=r=44100:cl=mono", "-t", f"{seconds:.2f}", str(quiet))
+        if not patch.exists():
+            async with httpx.AsyncClient(timeout=180.0) as client:
+                vid_url = await replicate.upload(client, crop.read_bytes(), crop.name)
+                aud_url = await replicate.upload(client, quiet.read_bytes(), quiet.name)
+            patch.write_bytes(await replicate.lipsync(vid_url, aud_url, label=f"тишина {n:02d}"))
+        feather_mask(mask, (0, 0, w, h), blur=40, size=(w, h))
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(synced), "-i", str(patch), "-i", str(mask),
+            "-filter_complex",
+            f"[1:v]scale={w}:{h},fps={FPS}[p];[p][2:v]alphamerge[a];"
+            f"[0:v]scale={SIZE[0]}:{SIZE[1]},fps={FPS}[b];[b][a]overlay={x}:{y}:shortest=1",
+            "-an", "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(out),
+        )
+    except Exception as exc:  # noqa: BLE001 — внешняя модель, падает изнутри
+        logger.error("dialog: не вышло закрыть рот слушающему на плане {:02d}: {}", n, str(exc)[:160])
+        return synced
+    return out
 
 
 async def _slice(src: Path, dest: Path, start: float, seconds: float) -> Path:

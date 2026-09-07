@@ -30,7 +30,98 @@ REPLACEMENTS: dict[str, str] = {
     "прокура": "пробного вечера",
     "прокуре": "пробном вечере",
     "прокур.": "пробный вечер.",
+    # Бренд: аббревиатуру синтез читает как слово «вто». Правило есть в задании
+    # сценаристу, но модель его забывает — заказчик 07.09 услышал «ВТО» в ролике.
+    "вто": "Вэ-Тэ-О",
 }
+
+# Цифры синтез читает в именительном падеже и невпопад: «против 43» прозвучало
+# как «против сорок трёх» (заказчик 07.09). Число словами ставит код: после
+# предлогов родительного падежа — в родительном («против сорока трёх»),
+# иначе — в именительном («двести сорок восемь рублей»).
+_GEN_PREPS = ("против", "от", "до", "из", "у", "без", "для", "около", "после",
+              "вместо", "кроме", "среди", "свыше", "более", "менее", "больше",
+              "меньше", "вокруг", "с", "со", "из-за", "вроде", "порядка")
+_GEN_UNITS = {1: "одного", 2: "двух", 3: "трёх", 4: "четырёх", 5: "пяти", 6: "шести",
+              7: "семи", 8: "восьми", 9: "девяти", 10: "десяти", 11: "одиннадцати",
+              12: "двенадцати", 13: "тринадцати", 14: "четырнадцати", 15: "пятнадцати",
+              16: "шестнадцати", 17: "семнадцати", 18: "восемнадцати", 19: "девятнадцати"}
+# Ударения проставлены здесь же: словарь ударений знает птицу «соро́ку», а не
+# числительное «сорока́», и после «против сорока́» ставил бы птичье ударение.
+_GEN_TENS = {20: "двадцати́", 30: "тридцати́", 40: "сорока́", 50: "пяти́десяти",
+             60: "шести́десяти", 70: "семи́десяти", 80: "восьми́десяти", 90: "девяно́ста"}
+_GEN_HUNDREDS = {100: "ста", 200: "двухсо́т", 300: "трёхсо́т", 400: "четырёхсо́т",
+                 500: "пятисо́т", 600: "шестисо́т", 700: "семисо́т", 800: "восьмисо́т",
+                 900: "девятисо́т"}
+# Существительные женского рода, с которыми «1/2» звучат как «одна/две».
+_FEMININE = ("тысяч", "чаш", "банк", "коробк", "смен", "минут", "недел", "копе",
+             "порци", "пачк", "точк", "скидк", "цен", "позици", "партии", "парти")
+
+
+def _gen_under_thousand(n: int) -> list[str]:
+    parts: list[str] = []
+    if n >= 100:
+        parts.append(_GEN_HUNDREDS[n // 100 * 100])
+        n %= 100
+    if n >= 20:
+        parts.append(_GEN_TENS[n // 10 * 10])
+        n %= 10
+    if n:
+        parts.append(_GEN_UNITS[n])
+    return parts
+
+
+def _genitive(n: int, following: str = "") -> str:
+    """Родительный падеж количественного числительного, 1…999 999."""
+    if n == 0:
+        return "нуля"
+    parts: list[str] = []
+    thousands, rest = divmod(n, 1000)
+    if thousands:
+        if thousands == 1:
+            parts += ["одной", "тысячи"]
+        else:
+            parts += _gen_under_thousand(thousands) + ["тысяч"]
+    parts += _gen_under_thousand(rest)
+    if parts[-1] == "одного" and following.lower().startswith(_FEMININE):
+        parts[-1] = "одной"   # «у одной чаши», а не «у одного чаши»
+    return " ".join(parts)
+
+
+def _nominative(num: str, following: str) -> str:
+    from num2words import num2words
+
+    value = float(num.replace(",", ".")) if ("," in num or "." in num) else int(num)
+    words = num2words(value, lang="ru")
+    if isinstance(value, int) and following.lower().startswith(_FEMININE):
+        # num2words склоняет только «тысячу»; «2 чаши» иначе выйдут «два чаши».
+        words = re.sub(r"\bодин$", "одна", words)
+        words = re.sub(r"\bдва$", "две", words)
+    return words
+
+
+_NUMBER = re.compile(r"(?<![\w-])(\d+(?:[.,]\d+)?)(%?)(?=[^\w]|$)")
+
+
+def _numbers_to_words(text: str) -> str:
+    def swap(m: re.Match) -> str:
+        num, percent = m.group(1), m.group(2)
+        before = text[:m.start()].rstrip()
+        prev = before.split()[-1].lower() if before else ""
+        after = text[m.end():].lstrip()
+        following = after.split()[0] if after else ""
+        if percent:
+            following = "процент"
+        genitive = prev in _GEN_PREPS and "," not in num and "." not in num
+        words = _genitive(int(num), following) if genitive else _nominative(num, following)
+        if percent:
+            n = int(num) if num.isdigit() else 5
+            tail = ("процентов" if genitive or n % 100 in range(11, 20) or n % 10 in (0, 5, 6, 7, 8, 9)
+                    else "процент" if n % 10 == 1 else "процента")
+            words = f"{words} {tail}"
+        return words
+
+    return _NUMBER.sub(swap, text)
 
 _WORD = re.compile(r"[А-Яа-яЁёA-Za-z]+[.,!?;:]?")
 
@@ -77,6 +168,7 @@ def for_speech(text: str) -> str:
     """Текст, готовый к синтезу."""
     out = _drop_quotes(text)
     out = _fix_dashes(out)
+    out = _numbers_to_words(out)
     out = _replace_words(out)
     if settings.voice_stress_marks:
         out = stress.mark(out)
