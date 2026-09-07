@@ -50,6 +50,11 @@ WORK_ROOT = Path(__file__).resolve().parents[2] / "test_output" / "tasks"
 PRODUCT_DIR = Path(__file__).resolve().parents[2] / "assets" / "product"
 # Снимки заведения заказчика: ролики должны идти в ЕГО зале, а не в придуманном.
 LOCATION_DIR = Path(__file__).resolve().parents[2] / "assets" / "location"
+# Общий план диалога: тот самый зал, которым заказчик уже доволен в формате
+# «диалог». Заказчик 07.09: перенести его и в «историю». Снимки заведения дают
+# модели материалы, а этот кадр — готовую сборку: свет, точку съёмки, стол с
+# банкой; по нему оба формата читаются как один мир.
+LOUNGE_MASTER = Path(__file__).resolve().parents[2] / "assets" / "angles" / "wide_jar.png"
 # Русская речь идёт примерно 14 знаков в секунду — по этой оценке считаем,
 # сколько планов заказать, ещё до синтеза.
 CHARS_PER_SEC = 14.0
@@ -154,7 +159,9 @@ async def product_refs() -> list[bytes]:
 
     client = await image_refs()
     static = [p.read_bytes() for p in sorted(PRODUCT_DIR.glob("*.jpg"))]
-    return (client + static)[:6]
+    # Шестое место — за залом из диалога, чтобы и товарный план стоял в нём.
+    lounge = _lounge_master()
+    return (client + static)[:6 - len(lounge)] + lounge
 
 
 def location_refs() -> list[bytes]:
@@ -168,7 +175,11 @@ def location_refs() -> list[bytes]:
     В товарные планы их НЕ добавляем: там уже шесть фотографий продукции, а
     дальше внимание модели размывается и банка теряется.
     """
-    return [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
+    return _lounge_master() + [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
+
+
+def _lounge_master() -> list[bytes]:
+    return [LOUNGE_MASTER.read_bytes()] if LOUNGE_MASTER.exists() else []
 
 
 # Сколько раз пересматриваем кадр, если на банке не читается название. Кадр

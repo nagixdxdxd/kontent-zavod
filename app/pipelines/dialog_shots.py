@@ -48,14 +48,22 @@ MIN_SHOT = 4.0
 MAX_SAY = 6.0
 
 
+# Разгон модели. Первые кадры клипа — ещё почти исходный стилл: на ролике задачи
+# 53 владелец начинал артикулировать через секунду после первого слова, хотя
+# дорожка стартовала с нуля. Поэтому у дорожки, которую слышит модель, впереди
+# стоит секунда тишины, и в готовый план этот разгон не попадает.
+LEAD = 1.0
+
+
 def ask_seconds(seconds: float) -> int:
     """Сколько секунд просить у модели под план длиной `seconds`.
 
-    Целое число и не меньше четырёх — короче модель просто не снимает. Лишнее
-    потом отрезается, и платим мы всё равно за минимум: 2.4-секундный план
-    стоит столько же, сколько четырёхсекундный.
+    Целое число и не меньше четырёх — короче модель просто не снимает. Сверх
+    плана нужен ещё разгон `LEAD`. Лишнее потом отрезается, и платим мы всё
+    равно за минимум: 2.4-секундный план стоит столько же, сколько
+    четырёхсекундный.
     """
-    return max(int(MIN_SHOT), math.ceil(seconds - 1e-6))
+    return max(int(MIN_SHOT), math.ceil(LEAD + seconds - 1e-6))
 
 # Ракурсы под говорящего. Через плечо — основа, общий даёт передышку.
 SPEAK_ANGLE = {"owner": "ots_left_fix", "manager": "ots_right_fix"}
@@ -213,14 +221,27 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
     2.4 с вернулся четырёхсекундным, а дорожка склеена из точных длительностей —
     картинка уехала от звука и дальше накапливала расхождение. Поэтому просим
     целое число секунд, а вернувшийся клип РЕЖЕМ до запланированной длины.
+
+    Резать мало: речь модель раскладывает по ВСЕЙ длине клипа, а не по дорожке.
+    Покадровый разбор того же ролика: реплика продавца в 2.4 с, а рот шевелится
+    все четыре секунды, и владелец ещё договаривает, когда звучит уже чужая
+    реплика. Значит, дорожка для модели обязана быть длиной ровно с клип: впереди
+    разгон `LEAD`, после реплики — тишина до целой секунды. Тогда рот открывается
+    там, где начинается слово, и закрывается вместе с ним.
     """
     dest = work / f"shot_{n:02d}.mp4"
     if dest.exists():
         return dest
+    ask = ask_seconds(shot.seconds)
     part = work / f"part_{n:02d}.wav"
     if not part.exists():
-        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(voice),
-                          "-t", f"{shot.seconds:.2f}", "-ar", "44100", "-ac", "1", str(part))
+        lead_ms = int(LEAD * 1000)
+        await run_checked(
+            "ffmpeg", "-y", "-v", "error", "-i", str(voice), "-af",
+            f"atrim=0:{shot.seconds:.2f},asetpts=PTS-STARTPTS,"
+            f"adelay={lead_ms}:all=1,apad=whole_dur={ask}",
+            "-ar", "44100", "-ac", "1", str(part),
+        )
     still = still_for(shot.source, take)
     logger.info("dialog: план {:02d} — реплика {}, {}, {:.1f}с (заход {}, кадр {})",
                 n, shot.turn, shot.source, shot.seconds, take, still.name)
@@ -228,13 +249,14 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
     if not raw.exists():
         raw.write_bytes(await higgsfield_mcp.animate_speaking(
             still.read_bytes(), part.read_bytes(),
-            _prompt(turn, shot.source, take), duration=ask_seconds(shot.seconds)))
+            _prompt(turn, shot.source, take), duration=ask))
     got = (await probe(raw)).duration_sec
-    if got + 0.05 < shot.seconds:
+    if got + 0.05 < LEAD + shot.seconds:
         logger.warning("dialog: план {:02d} вернулся короче плана — {:.2f}с вместо {:.2f}с",
-                       n, got, shot.seconds)
+                       n, got, LEAD + shot.seconds)
     await run_checked(
-        "ffmpeg", "-y", "-v", "error", "-i", str(raw), "-t", f"{shot.seconds:.2f}",
+        "ffmpeg", "-y", "-v", "error", "-ss", f"{LEAD:.2f}", "-i", str(raw),
+        "-t", f"{shot.seconds:.2f}",
         "-vf", f"scale={SIZE[0]}:{SIZE[1]},fps={FPS},format=yuv420p", "-an",
         "-c:v", "libx264", "-crf", "17", "-preset", "medium", str(dest),
     )
