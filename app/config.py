@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
     elevenlabs_proxy: str = ""
+    # Модель синтеза. Заказчик 08.09 ждал v3 («ты же поставил версию 3»), а в
+    # коде была зашита multilingual_v2. v3 понимает метки ударения U+0301 и
+    # аудио-теги, но stability принимает только 0 / 0.5 / 1 — см. elevenlabs.py.
+    elevenlabs_model: str = "eleven_v3"
     elevenlabs_voice_id: str = ""  # legacy / fallback voice
     elevenlabs_voice_id_ambassador: str = ""
     elevenlabs_voice_id_partner: str = ""

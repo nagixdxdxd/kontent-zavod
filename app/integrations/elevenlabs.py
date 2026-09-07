@@ -41,6 +41,21 @@ _VOICE_SETTINGS: dict[str, dict[str, float]] = {
 _DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
 
 
+def _settings_for(model: str, voice_settings: dict[str, float]) -> dict[str, float]:
+    """Настройки голоса под модель.
+
+    У v3 stability — три режима, а не шкала: 0 (creative), 0.5 (natural),
+    1 (robust); любое другое значение API отбивает. Наши 0.55–0.78 округляем
+    к ближайшему режиму, остальные поля v3 принимает как есть.
+    """
+    if not model.startswith("eleven_v3"):
+        return voice_settings
+    out = dict(voice_settings)
+    stab = float(out.get("stability", 0.5))
+    out["stability"] = min((0.0, 0.5, 1.0), key=lambda v: abs(v - stab))
+    return out
+
+
 async def _post(url: str, headers: dict, payload: dict) -> httpx.Response:
     """Запрос к ElevenLabs. Прокси — если задан, но он не единственный путь.
 
@@ -83,8 +98,8 @@ async def synthesize(text: str, voice_id: str, speaker: str | None = None) -> by
     }
     payload = {
         "text": text,
-        "model_id": "eleven_multilingual_v2",
-        "voice_settings": voice_settings,
+        "model_id": settings.elevenlabs_model,
+        "voice_settings": _settings_for(settings.elevenlabs_model, voice_settings),
     }
     r = await _post(f"{_BASE}/text-to-speech/{voice_id}", headers, payload)
     if r.status_code == 429:
