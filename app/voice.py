@@ -53,18 +53,23 @@ async def speak(text: str, voice_id: str, *, speaker: str | None = None,
             # который заказчик услышал, а обе расшифровки «склеили».
             heard = await whisperx.words(audio, "take.mp3")
             holes = voice_qc.unheard_speech(str(probe), heard) if heard else []
+            # Лишнее слово в расшифровке — синтез что-то вставил или заело
+            # («килограмма есть» вместо «килограмм», заказчик 08.09).
+            strange = voice_qc.extra_words(prepared, heard) if heard else []
             # Без расшифровки (нет ключа, провайдер молчит) остаётся звуковая
             # проверка: она грубее, зато не зависит ни от чего.
             report = voice_qc.check(str(probe)) if not heard else voice_qc.Report()
         finally:
             probe.unlink(missing_ok=True)
 
-        flaws = len(holes) + len(report.repeats) + len(report.breaks)
+        flaws = len(holes) + len(strange) + len(report.repeats) + len(report.breaks)
         if not flaws:
             if take > 1:
                 logger.info("voice: дубль {} чистый", take)
             return audio
         where = ", ".join(f"{a:.1f}–{b:.1f}с" for a, b in holes) or report.human()
+        if strange:
+            where += " | лишние слова: " + " ".join(strange[:5])
         logger.warning("voice: дубль {} из {} — запинки: {}", take, attempts, where)
         if best is None or flaws < best[0]:
             best = (flaws, audio)

@@ -41,8 +41,8 @@ def test_turn_goes_over_to_the_listener() -> None:
 
     Голос при этом продолжается — в диалоге реакция важнее говорящего.
     """
-    shots = plan(_turns("owner"), [9.0])
-    kinds = [s.kind for s in shots]
+    shots = plan(_turns("owner", "manager", "owner"), [11.0, 4.0, 4.0])
+    kinds = [s.kind for s in shots if s.turn == 0]
     assert kinds[0] == "say"
     assert "react" in kinds
     react = next(s for s in shots if s.kind == "react")
@@ -51,9 +51,10 @@ def test_turn_goes_over_to_the_listener() -> None:
 
 def test_long_turn_gets_an_insert_over_the_speech() -> None:
     """На длинной реплике появляется перебивка-деталь поверх речи."""
-    shots = plan(_turns("manager"), [11.05])
+    shots = [s for s in plan(_turns("manager", "owner", "manager"), [13.05, 4.0, 4.0])
+             if s.turn == 0]
     assert [s.kind for s in shots] == ["say", "insert", "react"]
-    assert abs(sum(s.seconds for s in shots) - 11.05) < 0.02
+    assert abs(sum(s.seconds for s in shots) - 13.05) < 0.02
 
 
 def test_short_turn_is_not_chopped() -> None:
@@ -69,9 +70,25 @@ def test_speaker_is_never_held_too_long() -> None:
     Исключение — хвост короче `MIN_REST`: его говорящий дорассказывает сам,
     потому что перебивка в полсекунды читается как случайно вылезший клип.
     """
-    for total in (7.0, 9.0, 11.0, 15.0):
-        say = next(s for s in plan(_turns("owner"), [total]) if s.kind == "say")
+    for total in (9.0, 11.0, 15.0):
+        shots = plan(_turns("owner", "manager", "owner"), [total, 4.0, 4.0])
+        say = next(s for s in shots if s.kind == "say" and s.turn == 0)
         assert say.seconds <= MAX_SAY + MIN_REST
+
+
+def test_ending_is_watched_in_the_face() -> None:
+    """Развязка без перебивок и без общего плана.
+
+    Заказчик 08.09: «слишком много всего, в конце каша» — на последних
+    репликах шли деталь и реакция по полторы секунды. Теперь финальные две
+    реплики — по одному плану на говорящего.
+    """
+    secs = [3.4, 2.3, 5.7, 6.8, 3.7, 7.3, 4.0, 9.0]
+    shots = plan(_turns(*(["owner", "manager"] * 4)), secs)
+    tail = [s for s in shots if s.turn >= 6]
+    assert [s.kind for s in tail] == ["say", "say"]
+    assert all(s.source != WIDE_ANGLE for s in tail)
+    assert abs(tail[-1].seconds - 9.0) < 0.01
 
 
 def test_short_tail_is_not_a_flash_cut() -> None:

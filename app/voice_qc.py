@@ -152,3 +152,55 @@ def check(path: str) -> Report:
     if not report.ok:
         logger.info("voice_qc: {}", report.human())
     return report
+
+
+# ---- Совпадение расшифровки с текстом ---------------------------------------
+# Заказчик 08.09: реплика «При такой цене за килограмм она точно выше» звучала
+# «как будто залагало» — синтез (v3) вставил лишний слог, расшифровка услышала
+# «за килограмма есть она». Звуковые проверки этого не ловят: ни повтора, ни
+# обрыва нет. Ловим по смыслу: слово, которого в тексте не было, — брак дубля.
+import difflib
+import re
+
+_NUMERAL = re.compile(
+    r"^(нол[ьяю]|один|одн[аоуюыи]\w*|дв[аеу]х?|дво[ех]|тр[ёи]\w*|четыр\w*|пят[ьи]\w*|"
+    r"шест[ьи]\w*|сем[ьи]\w*|восем\w*|восьм\w*|девят\w*|десят\w*|одиннадцат\w*|"
+    r"двенадцат\w*|тринадцат\w*|четырнадцат\w*|пятнадцат\w*|шестнадцат\w*|"
+    r"семнадцат\w*|восемнадцат\w*|девятнадцат\w*|двадцат\w*|тридцат\w*|сорок\w*|"
+    r"девяност\w*|ст[оа]|двест\w*|двухсот|трист\w*|трёхсот|четырест\w*|четырёхсот|"
+    r"тысяч\w*|целых|десятых|сотых|миллион\w*)$"
+)
+_BRAND = re.compile(r"в[эе]\W?т[эе]\W?о\b|\bвто\b", re.IGNORECASE)
+
+
+def _tokens(text: str) -> list[str]:
+    text = _BRAND.sub(" вто ", text.lower().replace("\u0301", ""))
+    words = re.findall(r"[а-яёa-z0-9]+", text)
+    # Числа расшифровка пишет цифрами, а текст — словами; сравнивать их нельзя,
+    # поэтому и те и другие выбрасываем.
+    return [w for w in words if not w.isdigit() and not _NUMERAL.match(w)]
+
+
+def extra_words(expected: str, heard: list[tuple[float, float, str]]) -> list[str]:
+    """Слова, которых в тексте не было, но они прозвучали (и длинные пропуски).
+
+    Похожая замена (окончание, ударение, «килограмма» вместо «килограмм») —
+    не брак: так работает распознавание. Чужое слово посреди фразы — брак.
+    """
+    want = _tokens(expected)
+    got = _tokens(" ".join(w for _, _, w in heard))
+    if not want or not got:
+        return []
+    flaws: list[str] = []
+    sm = difflib.SequenceMatcher(None, want, got, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "insert":
+            flaws += [w for w in got[j1:j2] if len(w) >= 2]
+        elif tag == "replace":
+            for w in got[j1:j2]:
+                close = any(difflib.SequenceMatcher(None, w, x).ratio() >= 0.6 for x in want[i1:i2])
+                if not close and len(w) >= 2:
+                    flaws.append(w)
+        elif tag == "delete":
+            flaws += [f"-{w}" for w in want[i1:i2] if len(w) >= 5]
+    return flaws
