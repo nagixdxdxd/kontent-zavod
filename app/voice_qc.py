@@ -177,7 +177,7 @@ _NUMERAL = re.compile(
     r"девяност\w*|ст[оа]|двест\w*|двухсот|трист\w*|трёхсот|четырест\w*|четырёхсот|"
     r"тысяч\w*|целых|десятых|сотых|миллион\w*)$"
 )
-_BRAND = re.compile(r"в[эе]\W?т[эе]\W?о\b|\bвто\b", re.IGNORECASE)
+_BRAND = re.compile(r"в[эе]\W?т[эе]\W?о\b|\bвто\b|\b[vw]\.?t\.?o\b", re.IGNORECASE)
 
 
 def _tokens(text: str) -> list[str]:
