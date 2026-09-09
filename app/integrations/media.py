@@ -69,7 +69,7 @@ class NoCreditsError(RuntimeError):
 
 # Кадр у нашего генератора стоит два кредита — по журналу списаний.
 _NUDGE_FRAME_CREDITS = 2.0
-_NUDGE_MAX_FRAMES = 15
+_NUDGE_MAX_FRAMES = 30
 _NUDGE_PROMPT = (
     "A plain dark wooden tabletop under a single warm lamp, nothing else "
     "in frame, soft shadow, shallow depth of field"
@@ -119,7 +119,9 @@ async def _burn_to_threshold(have: float) -> float:
     target = settings.credits_autofill_at
     start = have
     spent = 0
-    while have > target and spent < _NUDGE_MAX_FRAMES:
+    # Пополнение срабатывает, когда баланс опускается НИЖЕ порога, поэтому
+    # ровно на пороге останавливаться нельзя.
+    while have >= target and spent < _NUDGE_MAX_FRAMES:
         try:
             await higgsfield_mcp.image(_NUDGE_PROMPT, aspect="16:9")
         except Exception as exc:  # noqa: BLE001 — не вышло, отказываем как обычно

@@ -118,13 +118,18 @@ async def test_recover_returns_none_when_disabled(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_recover_burns_down_and_waits_for_topup(monkeypatch, _autofill_on) -> None:
-    """Случай #42: 104 при нужных 200 — два кадра до сотни, затем зачисление."""
+    """Случай #42: 104 при нужных 200 — три кадра, чтобы уйти НИЖЕ сотни, затем зачисление.
+
+    Пополнение срабатывает, когда баланс опускается ниже порога (заказчик 09.09:
+    «съесть кредиты до автопополнения, то есть до 100»), ровно на сотне
+    останавливаться нельзя.
+    """
     monkeypatch.setattr(media, "_POLL_SEC", 0.0)
     fake = _FakeHF(104.0, top_up_after_polls=3)
     monkeypatch.setattr(media.higgsfield_mcp, "credits", fake.credits)
     monkeypatch.setattr(media.higgsfield_mcp, "image", fake.image)
-    assert await media.recover_credits(min_need=200.0) == 700.0
-    assert fake.frames == 2  # 104 → 102 → 100, дальше жечь нечего
+    assert await media.recover_credits(min_need=200.0) == 698.0
+    assert fake.frames == 3  # 104 → 102 → 100 → 98: порог пройден
 
 
 @pytest.mark.asyncio
