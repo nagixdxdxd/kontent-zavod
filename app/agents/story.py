@@ -41,7 +41,7 @@ async def make_story(
         min_shots=min_shots,
         max_shots=max_shots,
     )
-    raw = await complete(prompt, max_tokens=4000,
+    raw = await complete(prompt, max_tokens=16000,
                          model=settings.scriptwriter_model or None)
     data = parse_llm_json(raw)
     if not isinstance(data, list):
