@@ -106,7 +106,14 @@ def unheard_speech(path: str, words: list[tuple[float, float, str]],
             holes[-1] = (holes[-1][0], (k + span) * 0.01)
         else:
             holes.append((k * 0.01, (k + span) * 0.01))
-    return holes
+    # Числа расшифровка пишет цифрами и отводит им долю реального звучания:
+    # «двести сорок восемь» на 1.6 с у неё «248» на 0.6 с. Остаток выглядит
+    # как речь без слов, и три чистых дубля подряд шли в брак (урок 09.09,
+    # все три дубля «запинались» ровно на расчёте прибыли). Дыра рядом с
+    # числом — не запинка.
+    numeric = [(s, e) for s, e, w in words if any(ch.isdigit() for ch in w)]
+    return [h for h in holes
+            if not any(h[0] - 1.2 <= e and s <= h[1] + 1.2 for s, e in numeric)]
 
 
 def check(path: str) -> Report:

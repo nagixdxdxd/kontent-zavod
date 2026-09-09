@@ -116,6 +116,10 @@ async def last_notes(task_ids: list[int]) -> dict[int, str]:
 
 
 async def _publish(payload: dict) -> None:
+    # Ручной прогон через scripts/gen.py идёт без задачи: слать некому, а
+    # слушатель в боте падал на int(None) на каждом таком сообщении.
+    if payload.get("task_id") is None:
+        return
     try:
         r = redis_async.from_url(settings.redis_url)
         try:
@@ -160,13 +164,24 @@ async def _send_video(bot: Bot, chat_id: int, task_id: int, caption: str) -> Non
     """Достать подготовленную копию из хранилища и отправить файлом."""
     from aiogram.types import BufferedInputFile
 
-    from app.publish.deliver import SEND_KEY
+    from app.publish.deliver import PART_KEY, PARTS_KEY, SEND_KEY
     from app.publish.telegram_channel import video_meta, video_thumb
     from app.storage.s3 import storage
 
+    def _get(key: str) -> bytes:
+        return storage.get(settings.s3_bucket_renders, key)
+
     try:
-        data = await asyncio.to_thread(
-            storage.get, settings.s3_bucket_renders, SEND_KEY.format(task_id))
+        # Длинный ролик лежит частями (см. deliver.prepare): так каждая часть
+        # держит битрейт, при котором 1080p не расплывается.
+        try:
+            parts = int(json.loads(await asyncio.to_thread(
+                _get, PARTS_KEY.format(task_id)))["parts"])
+        except Exception:  # noqa: BLE001 — манифеста нет, значит ролик одним файлом
+            parts = 1
+        keys = ([PART_KEY.format(task_id, n) for n in range(1, parts + 1)]
+                if parts > 1 else [SEND_KEY.format(task_id)])
+        files = [await asyncio.to_thread(_get, k) for k in keys]
     except Exception as exc:  # noqa: BLE001 — копии нет, ролик остаётся в архиве
         logger.warning("progress: копия задачи {} не достаётся — {}", task_id, str(exc)[:120])
         await bot.send_message(
@@ -176,16 +191,19 @@ async def _send_video(bot: Bot, chat_id: int, task_id: int, caption: str) -> Non
             parse_mode="HTML")
         return
 
-    width, height, duration = await asyncio.to_thread(video_meta, data)
-    thumb = await asyncio.to_thread(video_thumb, data)
-    await bot.send_video(
-        chat_id,
-        BufferedInputFile(data, filename=f"lesson_{task_id}.mp4"),
-        caption=caption, parse_mode="HTML", supports_streaming=True,
-        thumbnail=BufferedInputFile(thumb, filename="thumb.jpg"),
-        width=width, height=height, duration=duration,
-    )
-    logger.info("progress: ролик задачи {} отправлен автору", task_id)
+    for n, data in enumerate(files, start=1):
+        width, height, duration = await asyncio.to_thread(video_meta, data)
+        thumb = await asyncio.to_thread(video_thumb, data)
+        text = caption if len(files) == 1 else f"{caption}\nЧасть {n} из {len(files)}."
+        name = f"lesson_{task_id}.mp4" if len(files) == 1 else f"lesson_{task_id}_{n}.mp4"
+        await bot.send_video(
+            chat_id,
+            BufferedInputFile(data, filename=name),
+            caption=text, parse_mode="HTML", supports_streaming=True,
+            thumbnail=BufferedInputFile(thumb, filename="thumb.jpg"),
+            width=width, height=height, duration=duration,
+        )
+    logger.info("progress: ролик задачи {} отправлен автору ({} файл.)", task_id, len(files))
 
 
 async def subscribe_progress_loop(bot: Bot, stop_event: asyncio.Event) -> None:

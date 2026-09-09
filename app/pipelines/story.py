@@ -25,12 +25,15 @@ from pathlib import Path
 
 from loguru import logger
 
+import difflib
+
 from app import label_check, voice
 from app.agents.story import Shot, make_story
 from app.config import settings
 from app.db.models import Asset, AssetKind, Task, TaskStatus
 from app.db.session import get_session
-from app.integrations import media
+from app.integrations import media, whisperx
+from app.voice_qc import _tokens as speech_tokens
 from app.montage.ffmpeg import probe, run_checked
 from app.pipelines.status import mark
 from app.pipelines.steps import step_mark_review, step_transcribe
@@ -55,9 +58,18 @@ LOCATION_DIR = Path(__file__).resolve().parents[2] / "assets" / "location"
 # модели материалы, а этот кадр — готовую сборку: свет, точку съёмки, стол с
 # банкой; по нему оба формата читаются как один мир.
 LOUNGE_MASTER = Path(__file__).resolve().parents[2] / "assets" / "angles" / "wide_jar.png"
+# Лицо героя «истории»: продавец заказчика (вариант А, выбран 04.09). В ролике 54
+# на второй секунде был один бармен, на сто пятидесятой — другой: без фотографии
+# модель рисует нового человека в каждом плане.
+SELLER_FACE = Path(__file__).resolve().parents[2] / "assets" / "faces" / "seller_a_1.jpg"
 # Русская речь идёт примерно 14 знаков в секунду — по этой оценке считаем,
 # сколько планов заказать, ещё до синтеза.
 CHARS_PER_SEC = 14.0
+# Сколько секунд речи просить на план у сценариста. Не потолок в десять: при
+# заказе «по потолку» он писал по тридцать слов, и девять планов из
+# четырнадцати в уроке 54 вылезли за десять секунд — их пришлось бы снимать
+# дважды одним и тем же кадром.
+COMFORT_SHOT_SEC = 8.0
 # Kling принимает только эти длительности.
 _ALLOWED_CLIP_SEC = (5, 10)
 
@@ -141,10 +153,28 @@ _RIGHT_PACKING = ("Fingers lay small pinches of tobacco loosely into the bowl st
                   "the tilted jar, then level it flush with the rim with fingertips or a "
                   "thin pick, leaving it airy. No tamping, no stuffing, no pressing down, "
                   "no heaping mound above the rim.")
+# Купюры модель рисует только долларами (ролик 54: три плана с долларами при
+# рублях в тексте), а рубли с кириллицей нарисовать не умеет. Деньги в кадре
+# заменяем весами с гирьками — предметом без надписей.
+_MONEY = re.compile(
+    r"\b(banknotes?|bank notes?|bills?|cash|money|dollars?|currency|coins?|"
+    r"rubles?|roubles?|wads?)\b", re.IGNORECASE)
+_NO_MONEY = ("In place of any paper money there is a small brass balance scale with a few "
+             "gold weights on the table; the frame holds no banknotes, no coins and no "
+             "printed paper of any kind.")
+# Человек в кадре — всегда продавец заказчика с фотографии. Ловим по существительным,
+# а не по местоимениям: «his thumbs» в плане с одними руками лицо не требует.
+_PERSON = re.compile(
+    r"\b(man|men|guy|master|bartender|barman|barista|host|seller|salesman|"
+    r"waiter|person|people)\b", re.IGNORECASE)
+_SAME_MAN = ("The only person in the frame is the man from the reference photo: the same "
+             "face, beard and haircut, in a plain black shirt; he never looks at the camera.")
 
 
-async def product_refs() -> list[bytes]:
+async def product_refs(*, face: bool = False) -> list[bytes]:
     """Фотографии настоящей продукции для кадров с товаром.
+
+    `face` — в кадре человек: первым идёт лицо продавца, товар подвигается.
 
     Без них модель рисует «какую-то банку»: у бренда узнаваемая вещь — круглая
     стеклянная банка с золотой печатью, чёрно-золотая коробка на двенадцать банок и
@@ -161,10 +191,15 @@ async def product_refs() -> list[bytes]:
     static = [p.read_bytes() for p in sorted(PRODUCT_DIR.glob("*.jpg"))]
     # Шестое место — за залом из диалога, чтобы и товарный план стоял в нём.
     lounge = _lounge_master()
-    return (client + static)[:6 - len(lounge)] + lounge
+    faces = _face_refs() if face else []
+    return faces + (client + static)[:6 - len(lounge) - len(faces)] + lounge
 
 
-def location_refs() -> list[bytes]:
+def _face_refs() -> list[bytes]:
+    return [SELLER_FACE.read_bytes()] if SELLER_FACE.exists() else []
+
+
+def location_refs(*, face: bool = False) -> list[bytes]:
     """Снимки зала заказчика — подкладываются в планы БЕЗ товара.
 
     Словами лаунж описан в задании сценариста, но одного описания мало: «тёмная
@@ -175,7 +210,8 @@ def location_refs() -> list[bytes]:
     В товарные планы их НЕ добавляем: там уже шесть фотографий продукции, а
     дальше внимание модели размывается и банка теряется.
     """
-    return _lounge_master() + [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
+    faces = _face_refs() if face else []
+    return faces + _lounge_master() + [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
 
 
 def _lounge_master() -> list[bytes]:
@@ -276,6 +312,109 @@ def _allocate(shots: list[Shot], total: float) -> list[float]:
     return durs
 
 
+def _shot_starts(shots: list[Shot],
+                 words: list[tuple[float, float, str]]) -> list[float] | None:
+    """Секунда, на которой начинается текст каждого плана, по расшифровке.
+
+    Раньше длительность делилась по числу букв, и склейка попадала куда придётся:
+    в ролике 54 рез шёл ровно каждые десять секунд, несколько раз посреди слова.
+    Здесь ищем первые слова плана в потоке услышанных слов и ставим границу в
+    паузу перед ними. Не нашли план — None, и работает старая раздача.
+    """
+    heard: list[tuple[float, float, str]] = []
+    for start, end, word in words:
+        for token in speech_tokens(word):
+            heard.append((start, end, token))
+    if not heard:
+        return None
+
+    def close(a: str, b: str) -> bool:
+        return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+    starts: list[float] = []
+    cursor = 0
+    for shot in shots:
+        want = speech_tokens(shot.text)[:4]
+        if not want:
+            return None
+        found = None
+        for k in range(cursor, min(len(heard), cursor + 60)):
+            if not close(want[0], heard[k][2]):
+                continue
+            tail = heard[k + 1:k + len(want) + 1]
+            hits = sum(close(w, h[2]) for w in want[1:] for h in tail)
+            if len(want) == 1 or hits >= (len(want) - 1) / 2:
+                found = k
+                break
+        if found is None:
+            return None
+        if not starts:
+            starts.append(0.0)
+        else:
+            starts.append((heard[found - 1][1] + heard[found][0]) / 2)
+        cursor = found + 1
+    return starts
+
+
+def _fit_to_shots(shots: list[Shot], starts: list[float], total: float,
+                  ) -> tuple[list[Shot], list[float]]:
+    """Границы по речи → планы допустимой длины.
+
+    План длиннее потолка делится на части: первая с текстом, остальные — тот же
+    кадр с другим движением камеры. План короче минимума добирает секунды у
+    следующего, а если тому самому впритык — приклеивается к предыдущему.
+    """
+    lo, hi = settings.story_shot_min_sec, settings.story_shot_max_sec
+    durs = [b - a for a, b in zip(starts, starts[1:] + [total], strict=True)]
+
+    merged: list[tuple[Shot, float]] = []
+    for i, (shot, dur) in enumerate(zip(shots, durs, strict=True)):
+        if dur < lo:
+            if i + 1 < len(durs) and durs[i + 1] - (lo - dur) >= lo:
+                durs[i + 1] -= lo - dur
+                dur = lo
+            elif merged:
+                prev, prev_dur = merged[-1]
+                merged[-1] = (prev, prev_dur + dur)
+                continue
+        merged.append((shot, dur))
+
+    out: list[Shot] = []
+    out_durs: list[float] = []
+    for shot, dur in merged:
+        parts = max(1, math.ceil(dur / hi - 1e-6))
+        for p in range(parts):
+            if p == 0:
+                out.append(Shot(idx=len(out), text=shot.text, image=shot.image,
+                                motion=shot.motion, product=shot.product))
+            else:
+                out.append(Shot(idx=len(out), text="", image=shot.image, product=shot.product,
+                                motion=f"{shot.motion} Wider framing, the camera drifts "
+                                       f"the other way."))
+            out_durs.append(dur / parts)
+    return out, out_durs
+
+
+async def _timed_plan(shots: list[Shot], mp3: Path, total: float,
+                      work: Path) -> tuple[list[Shot], list[float]] | None:
+    """Раскадровка по расшифровке озвучки; None — расшифровки нет."""
+    cache = work / "voice_words.json"
+    if cache.exists():
+        words = [tuple(w) for w in json.loads(cache.read_text("utf-8"))]
+    else:
+        words = await whisperx.words(mp3.read_bytes(), "voice.mp3")
+        if words:
+            cache.write_text(json.dumps(words, ensure_ascii=False), "utf-8")
+    if not words:
+        logger.warning("story: расшифровки нет — планы делю по длине текста")
+        return None
+    starts = _shot_starts(shots, words)
+    if starts is None:
+        logger.warning("story: текст планов в расшифровке не нашёлся — делю по длине")
+        return None
+    return _fit_to_shots(shots, starts, total)
+
+
 # Планы снимаются ЗАХОДАМИ по числу параллельных генераций. Замер: девять
 # планов тремя заходами шли 19 минут, то есть заход ≈ 6.5 минуты. Плюс минуты
 # на сценарий, озвучку и сборку.
@@ -317,12 +456,19 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
             logger.info("story: план {} — правлю жестянку на банку", shot.idx)
             look = _WRONG_TIN.sub("glass jar", look)
         look = f"{look} {_SCALE}"
+    if _MONEY.search(look):
+        logger.info("story: план {} — убираю купюры из кадра", shot.idx)
+        look = f"{look} {_NO_MONEY}"
+    person = bool(_PERSON.search(look))
+    if person:
+        look = f"{look} {_SAME_MAN}"
     key = md5(f"{look}|{jar_in_frame}".encode()).hexdigest()[:12]
     still = work / f"still_{key}.png"
     if not still.exists():
         still.write_bytes(
-            await _readable_still(look, await product_refs()) if jar_in_frame
-            else await media.image(look, aspect="16:9", refs=location_refs() or None)
+            await _readable_still(look, await product_refs(face=person)) if jar_in_frame
+            else await media.image(look, aspect="16:9",
+                                   refs=location_refs(face=person) or None)
         )
 
     motion = shot.motion
@@ -400,6 +546,13 @@ async def build_story(
                    f"🎬 Снимаю {len(shots)} планов, это примерно "
                    f"{_eta_minutes(len(shots))} минут.")
 
+    timed = await _timed_plan(shots, work / "voice.mp3", total, work)
+    if timed is not None:
+        shots, durs = timed
+        logger.info("story: склейки по речи — {} планов, самый длинный {:.1f}с",
+                    len(shots), max(durs))
+        return await _shoot_all(shots, durs, voice, total, work, task_id)
+
     capacity = len(shots) * settings.story_shot_max_sec
     if total > capacity:
         # Текст длиннее, чем закрывают заказанные планы. Обрезать речь нельзя,
@@ -443,7 +596,11 @@ async def build_story(
                  for i, s in enumerate(spread)]
 
     durs = _allocate(shots, total)
+    return await _shoot_all(shots, durs, voice, total, work, task_id)
 
+
+async def _shoot_all(shots: list[Shot], durs: list[float], voice: Path, total: float,
+                     work: Path, task_id: int | None) -> tuple[bytes, float]:
     async def _one(shot: Shot, seconds: float) -> Path:
         # Своего ограничителя здесь больше нет: он держал три клипа разом, тогда
         # как подписка разрешает шесть, и съёмка шла тремя заходами вместо двух.
@@ -499,12 +656,11 @@ async def run_story_pipeline(task_id: int) -> None:
             # Планов заказываем столько, чтобы каждый закрывался одним клипом:
             # оценка длительности речи ÷ комфортная длина плана.
             est_sec = len(brief) / CHARS_PER_SEC
-            # Просим столько планов, чтобы текст закрылся РАЗНЫМИ кадрами.
-            # Считаем по ПОТОЛКУ длины плана, а не по «комфортной» длине: при
-            # заниженной оценке не хватает планов, и добор идёт копиями — на
-            # «Презентации» так и вышло пять одинаковых рукопожатий подряд.
+            # Просим столько планов, чтобы текст закрылся РАЗНЫМИ кадрами, и
+            # считаем по комфортным восьми секундам, а не по потолку: план
+            # длиннее потолка всё равно делится на два одинаковых кадра.
             want = max(6, min(settings.story_max_shots,
-                              math.ceil(est_sec / settings.story_shot_max_sec) + 1))
+                              math.ceil(est_sec / COMFORT_SHOT_SEC) + 1))
             shots = await make_story(brief, min_shots=want,
                                      max_shots=settings.story_max_shots, note=note)
             plan.write_text(json.dumps(
