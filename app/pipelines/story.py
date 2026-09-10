@@ -20,6 +20,7 @@ from html import escape
 import json
 import math
 import re
+from dataclasses import dataclass
 from hashlib import md5
 from pathlib import Path
 
@@ -53,11 +54,11 @@ WORK_ROOT = Path(__file__).resolve().parents[2] / "test_output" / "tasks"
 PRODUCT_DIR = Path(__file__).resolve().parents[2] / "assets" / "product"
 # Снимки заведения заказчика: ролики должны идти в ЕГО зале, а не в придуманном.
 LOCATION_DIR = Path(__file__).resolve().parents[2] / "assets" / "location"
-# Общий план диалога: тот самый зал, которым заказчик уже доволен в формате
-# «диалог». Заказчик 07.09: перенести его и в «историю». Снимки заведения дают
-# модели материалы, а этот кадр — готовую сборку: свет, точку съёмки, стол с
-# банкой; по нему оба формата читаются как один мир.
-LOUNGE_MASTER = Path(__file__).resolve().parents[2] / "assets" / "angles" / "wide_jar.png"
+# Зал для товарных планов — пустой снимок заведения заказчика (07.09: «перенести
+# зал в историю»). Раньше здесь стоял общий план диалога `assets/angles/
+# wide_jar.png`, но на нём сидят оба героя, и модель переносила в «историю»
+# второго человека: в задаче 56 за мастером на диване сидел владелец.
+HALL_PHOTO = LOCATION_DIR / "lounge_1.jpg"
 # Лицо героя «истории»: продавец заказчика (вариант А, выбран 04.09). В ролике 54
 # на второй секунде был один бармен, на сто пятидесятой — другой: без фотографии
 # модель рисует нового человека в каждом плане.
@@ -125,22 +126,33 @@ def _human(exc: Exception) -> str:
 # ac_wto_jar_side.jpg`): «gold seal lid» модель читала как крышку жестянки, а без
 # указания высоты рисовала шайбу — заказчик 18.08: «у нас они более узкие, более
 # высокие, на видео иногда как шайбы».
-_SCALE = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held by a "
-          "GOLD WIRE BAIL CLAMP on the side, dark tobacco visible through the glass. "
-          "The glass body is SQUAT AND ROUNDED — WIDER THAN IT IS TALL, its height only "
-          "about four fifths of its diameter, like a small preserve jar; with the glass "
-          "lid on, the whole jar is roughly as tall as it is wide. Never a tall narrow "
-          "cylinder, never a slim tube. It fits between two fingers. Keep a hand or a "
-          "glass in frame for scale. Not a metal tin, not a screw cap. "
-          "ONE jar only, standing upright, close to camera and facing it square, "
-          "filling at least a third of the frame height. "
-          "ON TOP OF THE GLASS LID sits a round gold foil medallion: a scalloped gold "
-          "rim, a black ring bearing WORLD TOBACCO ORIGINAL in gold serif capitals with "
-          "the word EXTRACT in RED, and a small dark crest in the centre. "
-          "Its label is BLACK with ornate gold borders and reads, "
-          "in gold serif capitals, CIGAR TOBACCO on the top line and HOOKAHCIGAR on the "
-          "bottom line, with the sharp readable word MEXICO large between them, framed "
-          "by a thin gold ornamental border. Every letter is crisp and fully legible.")
+_JAR = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held by a "
+        "GOLD WIRE BAIL CLAMP on the side, dark tobacco visible through the glass. "
+        "The glass body is SQUAT AND ROUNDED — WIDER THAN IT IS TALL, its height only "
+        "about four fifths of its diameter, like a small preserve jar; with the glass "
+        "lid on, the whole jar is roughly as tall as it is wide. Never a tall narrow "
+        "cylinder, never a slim tube. It fits between two fingers. "
+        "Not a metal tin, not a screw cap. "
+        "ON TOP OF THE GLASS LID sits a round gold foil medallion: a scalloped gold "
+        "rim, a black ring bearing WORLD TOBACCO ORIGINAL in gold serif capitals with "
+        "the word EXTRACT in RED, and a small dark crest in the centre. "
+        "Its label is BLACK with ornate gold borders and reads, "
+        "in gold serif capitals, CIGAR TOBACCO on the top line and HOOKAHCIGAR on the "
+        "bottom line, with the sharp readable word MEXICO large between them, framed "
+        "by a thin gold ornamental border. Every letter is crisp and fully legible.")
+# Товарный план без лица: банка — герой кадра, крупно у объектива.
+_JAR_HERO = ("Keep a hand or a glass in frame for scale. ONE jar only, standing upright, "
+             "close to camera and facing it square, filling at least a third of the "
+             "frame height.")
+# Банка рядом с человеком. «Крупно у объектива» здесь делало её размером с торс
+# мастера, и он будто разговаривал с ней (задача 56, заказчик 10.09: «пропорции
+# меняются каждый раз», «мужчина разговаривает с банкой табака»).
+_JAR_WITH_MAN = ("Only ONE jar, and it is tiny next to the man: no taller than his palm, "
+                 "about the size of a tea glass. It rests in his hand or stands on the "
+                 "table right beside his hands, at the same distance from the camera as "
+                 "he is — never in the foreground between him and the lens, never "
+                 "larger than his hand.")
+_SCALE = f"{_JAR} {_JAR_HERO}"
 # Жестянка лезет и в планы, НЕ помеченные как товарные: сценарист пишет
 # «a matte black tin partly visible at the edge» фоном, туда описание банки не
 # подставлялось, и в кадре выходила металлическая коробочка. Ловим по слову.
@@ -172,6 +184,95 @@ _PERSON = re.compile(
 _SAME_MAN = ("The only person in the frame is the man from the reference photo: the same "
              "face, beard and haircut, in a plain black shirt; he never looks at the camera.")
 
+# Разбор задачи 56 (заказчик 10.09): мастер «разговаривает с банкой», «дым идёт
+# из руки», чашу забивают «на тридцать грамм вместо восьми», за мастером сидит
+# второй человек. Всё это приходило из задания сценариста — «gesturing as he
+# speaks to someone off-camera», «smoke drifts across the frame», «heaped
+# mound», «a guest in soft focus». Правило в его задании есть, но он о нём
+# забывает, поэтому такие куски фраз код вычёркивает сам.
+_GESTURE = re.compile(
+    r"\b(gestur\w*|explain\w*|speak\w*|spoke|talk\w*|conversation\w*|question\w*|"
+    r"invit\w*|present\w*|listen\w*|address\w*|pointing|points at|open palm\w*)\b",
+    re.IGNORECASE)
+_SMOKE = re.compile(r"\b(smoke\w*|smoking|vapou?r\w*|steam\w*|exhal\w*|haze|mist)\b",
+                    re.IGNORECASE)
+# «Кальян с дымящейся чашей» — вычёркиваем дым, а кальян оставляем.
+_SMOKE_TAIL = re.compile(
+    r"\s+(?:emitting|trailing|releasing|giving off|with)\s+(?:a\s+)?"
+    r"(?:(?:thin|soft|faint|curling|light|wisps? of)\s+)*(?:smoke|vapou?r|steam)\b",
+    re.IGNORECASE)
+_HEAP = re.compile(r"\b(heap\w*|mound\w*|pile\w*|overflow\w*|handful\w*|spill\w*|"
+                   r"brim\w*|scoop\w*|pour\w*)\b", re.IGNORECASE)
+_CROWD = re.compile(r"\b(guests?|someone|somebody|off-camera|across from|customers?|"
+                    r"clients?|visitors?|owner|companion|friends?|another man|second man|"
+                    r"people|crowd)\b", re.IGNORECASE)
+_BOWL = re.compile(r"\bbowls?\b", re.IGNORECASE)
+# Слово «gesture» сюда не пишем даже с «never»: модель цепляется за само слово.
+_BUSY = ("He is silent and busy with his hands on the hookah things in front of him, "
+         "his eyes on his own hands; both hands stay on the objects.")
+_BUSY_MOTION = ("His hands keep working on the objects in front of him the whole time "
+                "and his mouth stays closed.")
+# У нас в чаше 7–8 граммов (заказчик 10.09), это тонкий рыхлый слой.
+_EIGHT_GRAMS = ("Any hookah bowl in the frame holds only a small 8-gram portion: a thin "
+                "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
+                "all around it.")
+# Для оживления есть отдельное поле запретов — туда и кладём то, что модель
+# видео добавляет сама, даже когда в задании этого нет.
+_NEGATIVE = ("smoke, steam or vapour of any kind, smoke coming from hands or fingers, "
+             "the man gesturing in the air, talking or addressing the jar, the jar "
+             "changing size, an oversized jar, a heaped mound of tobacco in a bowl, "
+             "a second person, extra people in the background")
+
+
+def _drop_clauses(text: str, bad: re.Pattern[str]) -> str:
+    """Вычеркнуть из задания куски фраз (между запятыми), где есть `bad`."""
+    out = []
+    for sentence in re.split(r"(?<=[.;])\s+", text.strip()):
+        end = sentence[-1] if sentence[-1:] in (".", ";") else ""
+        body = sentence[:-1] if end else sentence
+        kept = [part for part in re.split(r",\s*", body) if part.strip() and not bad.search(part)]
+        if kept:
+            out.append(", ".join(kept) + end)
+    return " ".join(out)
+
+
+@dataclass(slots=True)
+class Frame:
+    look: str       # задание кадра
+    motion: str     # задание оживления
+    jar: bool       # в кадре наша банка
+    person: bool    # в кадре мастер
+
+
+def _frame(shot: Shot) -> Frame:
+    """Задание сценариста → то, что уходит модели. Без сети, чтобы проверять тестами."""
+    look, motion = shot.image, shot.motion
+    jar = shot.product or bool(_WRONG_TIN.search(look))
+    if _WRONG_TIN.search(look):
+        logger.info("story: план {} — правлю жестянку на банку", shot.idx)
+        look = _WRONG_TIN.sub("glass jar", look)
+    look, motion = _SMOKE_TAIL.sub("", look), _SMOKE_TAIL.sub("", motion)
+    for bad, what in ((_GESTURE, "жесты"), (_SMOKE, "дым"), (_HEAP, "гору табака"),
+                      (_CROWD, "второго человека")):
+        if bad.search(look) or bad.search(motion):
+            logger.info("story: план {} — убираю {}", shot.idx, what)
+            look, motion = _drop_clauses(look, bad), _drop_clauses(motion, bad)
+    person = bool(_PERSON.search(look))
+    if jar:
+        look = f"{look} {_JAR} {_JAR_WITH_MAN if person else _JAR_HERO}"
+    if _MONEY.search(look):
+        logger.info("story: план {} — убираю купюры из кадра", shot.idx)
+        look = f"{look} {_NO_MONEY}"
+    if person:
+        look = f"{look} {_SAME_MAN} {_BUSY}"
+        motion = f"{motion} {_BUSY_MOTION}"
+    if _BOWL.search(look):
+        look = f"{look} {_EIGHT_GRAMS}"
+    if _WRONG_PACKING.search(motion):
+        logger.info("story: план {} — правлю забивку в задании", shot.idx)
+        motion = f"{motion} {_RIGHT_PACKING}"
+    return Frame(look=look, motion=motion, jar=jar, person=person)
+
 
 async def product_refs(*, face: bool = False) -> list[bytes]:
     """Фотографии настоящей продукции для кадров с товаром.
@@ -191,8 +292,8 @@ async def product_refs(*, face: bool = False) -> list[bytes]:
 
     client = await image_refs()
     static = [p.read_bytes() for p in sorted(PRODUCT_DIR.glob("*.jpg"))]
-    # Шестое место — за залом из диалога, чтобы и товарный план стоял в нём.
-    lounge = _lounge_master()
+    # Шестое место — за пустым залом заказчика, чтобы товарный план стоял в нём.
+    lounge = _hall()
     faces = _face_refs() if face else []
     return faces + (client + static)[:6 - len(lounge) - len(faces)] + lounge
 
@@ -213,11 +314,11 @@ def location_refs(*, face: bool = False) -> list[bytes]:
     дальше внимание модели размывается и банка теряется.
     """
     faces = _face_refs() if face else []
-    return faces + _lounge_master() + [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
+    return faces + [p.read_bytes() for p in sorted(LOCATION_DIR.glob("*.jpg"))]
 
 
-def _lounge_master() -> list[bytes]:
-    return [LOUNGE_MASTER.read_bytes()] if LOUNGE_MASTER.exists() else []
+def _hall() -> list[bytes]:
+    return [HALL_PHOTO.read_bytes()] if HALL_PHOTO.exists() else []
 
 
 # Сколько раз пересматриваем кадр, если на банке не читается название. Кадр
@@ -451,37 +552,27 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
         return dest
     # Кадр кэшируем по самому промту, а не по номеру плана: добор планов под
     # длинный текст повторяет уже описанную сцену, и платить за неё дважды незачем.
-    jar_in_frame = shot.product or bool(_WRONG_TIN.search(shot.image))
-    look = shot.image
-    if jar_in_frame:
-        if _WRONG_TIN.search(look):
-            logger.info("story: план {} — правлю жестянку на банку", shot.idx)
-            look = _WRONG_TIN.sub("glass jar", look)
-        look = f"{look} {_SCALE}"
-    if _MONEY.search(look):
-        logger.info("story: план {} — убираю купюры из кадра", shot.idx)
-        look = f"{look} {_NO_MONEY}"
-    person = bool(_PERSON.search(look))
-    if person:
-        look = f"{look} {_SAME_MAN}"
-    key = md5(f"{look}|{jar_in_frame}".encode()).hexdigest()[:12]
+    frame = _frame(shot)
+    key = md5(f"{frame.look}|{frame.jar}".encode()).hexdigest()[:12]
     still = work / f"still_{key}.png"
     if not still.exists():
-        still.write_bytes(
-            await _readable_still(look, await product_refs(face=person)) if jar_in_frame
-            else await media.image(look, aspect="16:9",
-                                   refs=location_refs(face=person) or None)
-        )
-
-    motion = shot.motion
-    if _WRONG_PACKING.search(motion):
-        logger.info("story: план {} — правлю забивку в задании", shot.idx)
-        motion = f"{motion} {_RIGHT_PACKING}"
+        if frame.jar and not frame.person:
+            data = await _readable_still(frame.look, await product_refs())
+        elif frame.jar:
+            # С человеком проверку названия не гоняем: её пересъём придвигает
+            # банку к объективу, и она снова становится размером с мастера.
+            data = await media.image(frame.look, aspect="16:9",
+                                     refs=await product_refs(face=True))
+        else:
+            data = await media.image(frame.look, aspect="16:9",
+                                     refs=location_refs(face=frame.person) or None)
+        still.write_bytes(data)
 
     raw = work / f"raw_{shot.idx:02d}.mp4"
     if not raw.exists():
         raw.write_bytes(await media.animate(
-            still.read_bytes(), motion, duration=_clip_seconds(seconds),
+            still.read_bytes(), frame.motion, duration=_clip_seconds(seconds),
+            negative=_NEGATIVE,
         ))
 
     await run_checked(
