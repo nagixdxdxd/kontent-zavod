@@ -29,7 +29,7 @@ from loguru import logger
 import difflib
 
 from app import label_check, voice
-from app.agents.story import Shot, make_story
+from app.agents.story import Shot, make_story, numbers_note
 from app.config import settings
 from app.db.models import Asset, AssetKind, Task, TaskStatus
 from app.db.session import get_session
@@ -182,7 +182,8 @@ _PERSON = re.compile(
     r"\b(man|men|guy|master|bartender|barman|barista|host|seller|salesman|"
     r"waiter|person|people)\b", re.IGNORECASE)
 _SAME_MAN = ("The only person in the frame is the man from the reference photo: the same "
-             "face, beard and haircut, in a plain black shirt; he never looks at the camera.")
+             "face, beard and haircut, in a plain black shirt, with no rings, no watch and "
+             "no bracelet; he never looks at the camera.")
 
 # Разбор задачи 56 (заказчик 10.09): мастер «разговаривает с банкой», «дым идёт
 # из руки», чашу забивают «на тридцать грамм вместо восьми», за мастером сидит
@@ -207,6 +208,16 @@ _CROWD = re.compile(r"\b(guests?|someone|somebody|off-camera|across from|custome
                     r"clients?|visitors?|owner|companion|friends?|another man|second man|"
                     r"people|crowd)\b", re.IGNORECASE)
 _BOWL = re.compile(r"\bbowls?\b", re.IGNORECASE)
+# Остатки задачи 57 (10.09): этикетка CARIBBEAN вместо MEXICO, люди далеко на
+# фоне, дымка за банкой, «не его» руки — белый рукав, маникюр, кольца.
+_OTHER_LINE = re.compile(r"\b(caribbean|dominican\w*|nicaragua\w*|honduras|cuba\w*|habanos|"
+                         r"brazil\w*|peru\w*|ecuador\w*|blend)\b", re.IGNORECASE)
+_EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the background, and "
+               "the air is perfectly clear.")
+_HAND = re.compile(r"\b(hand|hands|fingers?|palm|thumb|wrist)\b", re.IGNORECASE)
+_HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand with short "
+             "clean nails and a plain black shirt cuff, with no rings, no watch and no "
+             "bracelet.")
 # Слово «gesture» сюда не пишем даже с «never»: модель цепляется за само слово.
 _BUSY = ("He is silent and busy with his hands on the hookah things in front of him, "
          "his eyes on his own hands; both hands stay on the objects.")
@@ -257,6 +268,9 @@ def _frame(shot: Shot) -> Frame:
         if bad.search(look) or bad.search(motion):
             logger.info("story: план {} — убираю {}", shot.idx, what)
             look, motion = _drop_clauses(look, bad), _drop_clauses(motion, bad)
+    if jar and _OTHER_LINE.search(look):
+        logger.info("story: план {} — убираю чужую линейку с этикетки", shot.idx)
+        look = _drop_clauses(look, _OTHER_LINE)
     person = bool(_PERSON.search(look))
     if jar:
         look = f"{look} {_JAR} {_JAR_WITH_MAN if person else _JAR_HERO}"
@@ -266,8 +280,11 @@ def _frame(shot: Shot) -> Frame:
     if person:
         look = f"{look} {_SAME_MAN} {_BUSY}"
         motion = f"{motion} {_BUSY_MOTION}"
+    elif _HAND.search(look):
+        look = f"{look} {_HIS_HAND}"
     if _BOWL.search(look):
         look = f"{look} {_EIGHT_GRAMS}"
+    look = f"{look} {_EMPTY_ROOM}"
     if _WRONG_PACKING.search(motion):
         logger.info("story: план {} — правлю забивку в задании", shot.idx)
         motion = f"{motion} {_RIGHT_PACKING}"
@@ -283,19 +300,18 @@ async def product_refs(*, face: bool = False) -> list[bytes]:
     стеклянная банка с золотой печатью, чёрно-золотая коробка на двенадцать банок и
     чаша с золотой ножкой. Их и подкладываем.
 
-    Первыми идут свежие фото из вкладки «Исходники» (созвон 24.08: «банка то
-    наша, то из подворотни») — это самая актуальная правда о товаре; статичный
-    каталог добирает остаток. Всего не больше шести: дальше внимание модели
-    размывается и банка снова теряется.
+    Только отобранные снимки банки MEXICO из `assets/product/`. Фото из вкладки
+    «Исходники» сюда больше не идут: среди них банка линейки CARIBBEAN в
+    подарочной коробке, и модель рисовала её этикетку вместо MEXICO (задача 57).
+    По той же причине в `assets/product/unused/` ушли снимки с женскими руками
+    и чужими линейками — см. записку там. Всего не больше шести: дальше
+    внимание модели размывается и банка снова теряется.
     """
-    from app.refs import image_refs
-
-    client = await image_refs()
     static = [p.read_bytes() for p in sorted(PRODUCT_DIR.glob("*.jpg"))]
-    # Шестое место — за пустым залом заказчика, чтобы товарный план стоял в нём.
+    # Последнее место — за пустым залом заказчика, чтобы товарный план стоял в нём.
     lounge = _hall()
     faces = _face_refs() if face else []
-    return faces + (client + static)[:6 - len(lounge) - len(faces)] + lounge
+    return faces + static[:6 - len(lounge) - len(faces)] + lounge
 
 
 def _face_refs() -> list[bytes]:
@@ -331,7 +347,7 @@ _LABEL_NUDGE = ("Move the jar closer to the camera and turn it square to the len
                 "to read every letter.")
 
 
-async def _readable_still(look: str, refs: list[bytes] | None) -> bytes:
+async def _readable_still(look: str, refs: list[bytes] | None, *, nudge: bool = True) -> bytes:
     """Кадр с банкой, на которой видно название.
 
     Заказчик ловил пропажу надписи пять раз: сначала четыре кадра в пробе №34,
@@ -344,7 +360,10 @@ async def _readable_still(look: str, refs: list[bytes] | None) -> bytes:
             return data
         logger.info("story: название на банке не вышло, пересъём кадра {} из {}",
                     attempt, _LABEL_TRIES)
-        data = await media.image(f"{look} {_LABEL_NUDGE}", aspect="16:9", refs=refs)
+        # Рядом с человеком банку к объективу не двигаем — она снова вырастет
+        # до размера мастера; переснимаем тем же заданием.
+        again = f"{look} {_LABEL_NUDGE}" if nudge else look
+        data = await media.image(again, aspect="16:9", refs=refs)
     return data
 
 
@@ -559,10 +578,10 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
         if frame.jar and not frame.person:
             data = await _readable_still(frame.look, await product_refs())
         elif frame.jar:
-            # С человеком проверку названия не гоняем: её пересъём придвигает
-            # банку к объективу, и она снова становится размером с мастера.
-            data = await media.image(frame.look, aspect="16:9",
-                                     refs=await product_refs(face=True))
+            # Название проверяем и здесь (CARIBBEAN в задаче 57 прошёл именно в
+            # плане с мастером), но без «придвинь банку к объективу».
+            data = await _readable_still(frame.look, await product_refs(face=True),
+                                         nudge=False)
         else:
             data = await media.image(frame.look, aspect="16:9",
                                      refs=location_refs(face=frame.person) or None)
@@ -764,7 +783,8 @@ async def run_story_pipeline(task_id: int) -> None:
         await mark(task_id, AssetKind.script, str(plan), {"shots": len(shots)},
                    say=f"✍️ Сценарий готов: {len(shots)} планов.")
         if settings.script_review and not approved:
-            await hold_for_review(task_id, story_script_text(shots))
+            warn = await numbers_note(shots, f"{brief}\n{note or ''}")
+            await hold_for_review(task_id, story_script_text(shots) + warn)
             return
         mp4, total = await build_story(shots, work, task_id=task_id)
 

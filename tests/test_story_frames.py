@@ -102,3 +102,37 @@ def test_hall_refs_have_no_people() -> None:
     assert wide not in story.location_refs()
     assert wide not in story._hall()
     assert story._hall(), "пустой снимок зала должен быть на месте"
+
+
+def test_other_line_is_removed_from_the_label() -> None:
+    """Задача 57: у мастера в руках банка CARIBBEAN вместо MEXICO."""
+    frame = _frame(_shot("The hookah master holds a SMALL GLASS jar, its label reading "
+                         "CARIBBEAN BLEND, over a dark bowl.", product=True))
+    assert "CARIBBEAN" not in frame.look.split(" The product is")[0]
+
+
+def test_every_frame_asks_for_an_empty_room_and_clear_air() -> None:
+    for image in ("A close view of a jar on a table.", "The hookah master carries a hookah."):
+        assert story._EMPTY_ROOM in _frame(_shot(image)).look
+
+
+def test_lone_hand_is_the_master_s() -> None:
+    """Рука без лица выходила в белом рукаве, с маникюром и кольцами."""
+    frame = _frame(_shot("A close view: a hand places a SMALL GLASS jar on the bar.",
+                         product=True))
+    assert story._HIS_HAND in frame.look
+    assert "no rings" in story._SAME_MAN
+
+
+def test_client_panel_photos_are_not_jar_references(monkeypatch) -> None:
+    """Среди фото «Исходников» — банка CARIBBEAN в коробке; в образцы банки не идёт."""
+    import asyncio
+    import app.refs
+
+    async def _client():
+        return [b"CLIENT-CARIBBEAN"]
+
+    monkeypatch.setattr(app.refs, "image_refs", _client)
+    refs = asyncio.run(story.product_refs())
+    assert b"CLIENT-CARIBBEAN" not in refs
+    assert len(refs) <= 6

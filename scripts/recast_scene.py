@@ -186,7 +186,7 @@ ANGLE_SHOTS: dict[str, tuple[str, list[Path]]] = {
         "large in the middle, HOOKAHCIGAR below. Warm lamplight catches the gold. No hands, no "
         "faces. Shallow depth of field, cinematic photographic realism. NO signage and NO "
         "lettering anywhere in frame except the jar's own label.",
-        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "ab_wto_jar_top.jpg",
+        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "unused" / "ab_wto_jar_top.jpg",
          PRODUCT / "ac_wto_jar_side.jpg", MASTER, LOCATION / "lounge_1.jpg"],
     ),
     "jar_open": (
@@ -196,7 +196,7 @@ ANGLE_SHOTS: dict[str, tuple[str, list[Path]]] = {
         "gold bail clamp swung open, the black-and-gold label facing the camera. Only hands in "
         "frame, no faces. Shallow depth of field, cinematic photographic realism. NO signage "
         "and NO lettering anywhere in frame except the jar's own label.",
-        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "ad_wto_jar_hands.jpg",
+        [PRODUCT / "aa_wto_jar_lid_medallion.jpg", PRODUCT / "unused" / "ad_wto_jar_hands.jpg",
          PRODUCT / "ac_wto_jar_side.jpg", MASTER],
     ),
 }
