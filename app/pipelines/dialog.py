@@ -567,7 +567,7 @@ async def _base_clip(turn: Turn, start: Path, secs: float, work: Path,
     base = work / f"base_{idx:02d}.mp4"
     if settings.dialog_native_speech and voice is not None:
         if not base.exists():
-            base.write_bytes(await higgsfield_mcp.animate_speaking(
+            base.write_bytes(await media.animate_speaking(
                 start.read_bytes(), voice.read_bytes(), _speech_prompt(turn), duration=secs))
         return await _normalize(base, work, idx)
     if not base.exists():
@@ -1391,7 +1391,7 @@ async def _long_take(group: list[int], turns: list[Turn], voiced: list[tuple[Pat
 
     base = work / f"base_{idx:02d}.mp4"
     if not base.exists():
-        base.write_bytes(await higgsfield_mcp.animate_speaking(
+        base.write_bytes(await media.animate_speaking(
             start.read_bytes(), joined.read_bytes(), _take_prompt(picked), duration=secs))
     seg = await _normalize(base, work, idx)
     # Сперва пробуем уложить КАЖДУЮ реплику в её окно на клипе: модель ведёт

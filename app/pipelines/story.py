@@ -100,8 +100,10 @@ def _human(exc: Exception) -> str:
     говорит, а «кончились деньги» говорит всё.
     """
     text = str(exc).lower()
-    if "insufficient credit" in text or "not enough credits" in text or "402" in text:
-        return "кончились деньги у провайдера видео — пополните счёт и запустите заново"
+    if ("insufficient credit" in text or "not enough credits" in text
+            or "out of credits" in text or "402" in text):
+        return ("кончились кредиты Higgsfield, а автопополнение не пришло за три минуты. "
+                "Пополните счёт и наберите /retry с номером задачи — снятое сохранено")
     if "кредитов" in text and "нужно" in text:
         return str(exc)
     if "quota" in text or "429" in text:

@@ -86,6 +86,10 @@ _CREDITS_LOCK = asyncio.Lock()
 # Так выглядит отказ провайдера по деньгам. Кода у MCP-ошибок нет — ловим по
 # словам из текста отказа.
 _NO_CREDITS_MARKS = (
+    # Так Higgsfield отказал 08.09 на плане диалога: «Out of credits on plus
+    # (monthly) plan», причём «auto_refill» из хвоста ответа мог и не попасть
+    # в обрезанный текст ошибки.
+    "out of credits",
     "insufficient",
     "not enough",
     "low balance",
@@ -209,11 +213,16 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
     оценка «12 за клип» на диалоге ошибалась вшестеро — сцена там стоит 72, — и
     задача 28 упала посреди работы, хотя проверка её пропустила.
 
-    Нехватка с включённым автопополнением — не отказ, а пауза: дожимаем баланс
-    до порога и ждём зачисления (`recover_credits`). Без автопополнения —
-    сообщение с точной суммой: сколько есть, сколько нужно и сколько добавить.
-    Отснятое остаётся на диске, и после пополнения задача продолжается с места
-    остановки.
+    С включённым автопополнением нехватка — вообще не повод ждать: снимаем
+    сразу. Съёмка сама опускает баланс ниже порога, пополнение срабатывает по
+    ходу, а план, которому не хватило, ждёт зачисления и повторяется
+    (`image`, `animate`, `animate_speaking`). Заказчик 10.09: «бот не даёт
+    создавать, пока не будет нужного количества». Раньше здесь стоял дожим
+    холостыми кадрами до порога — 21 кадр и 17 минут простоя на задаче 55.
+
+    Без автопополнения — отказ с точной суммой: сколько есть, сколько нужно и
+    сколько добавить. Отснятое остаётся на диске, и после пополнения задача
+    продолжается с места остановки.
     """
     if settings.media_provider != "higgsfield":
         return ""
@@ -225,11 +234,12 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
 
     logger.info("media: кредитов {:.0f}, на {} нужно ~{:.0f}", have, what, need_credits)
 
-    if have < need_credits:
-        recovered = await recover_credits(min_need=need_credits)
-        if recovered is not None:
-            have = recovered
-            logger.info("media: после разблокировки кредитов {:.0f}", have)
+    if settings.credits_autofill_at:
+        if have < need_credits:
+            logger.info("media: кредитов меньше сметы — снимаю, автопополнение "
+                        "придёт по ходу, когда баланс опустится ниже {:.0f}",
+                        settings.credits_autofill_at)
+        return ""
 
     if have < need_credits:
         raise NoCreditsError(
@@ -305,3 +315,24 @@ async def animate(
                             str(retry_exc)[:160],
                         )
     raise RuntimeError(f"оживление не получено ни у одного провайдера: {last}")
+
+
+async def animate_speaking(still: bytes, audio: bytes, prompt: str, *,
+                           duration: float) -> bytes:
+    """Говорящий план диалога с тем же ожиданием автопополнения, что у кадров.
+
+    Диалог звал Higgsfield напрямую, мимо `animate`, и отказ по деньгам ронял
+    задачу на последнем плане (08.09: семь планов из восьми сняты, восьмой —
+    «Out of credits»). Запасного провайдера здесь нет: говорить нашим голосом
+    умеет только Higgsfield.
+    """
+    try:
+        return await higgsfield_mcp.animate_speaking(still, audio, prompt, duration=duration)
+    except Exception as exc:  # noqa: BLE001
+        if not _looks_like_no_credits(exc):
+            raise
+        logger.warning("media: говорящему плану не хватило кредитов — жду пополнения")
+        need = max(1, round(duration)) * settings.dialog_credits_per_second
+        if await recover_credits(min_need=need) is None:
+            raise
+        return await higgsfield_mcp.animate_speaking(still, audio, prompt, duration=duration)

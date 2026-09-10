@@ -33,7 +33,7 @@ from loguru import logger
 
 from app.agents.dialog import Turn
 from app.config import settings
-from app.integrations import higgsfield_mcp, replicate
+from app.integrations import higgsfield_mcp, media, replicate
 from app.montage.ffmpeg import probe, run_checked
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -278,7 +278,7 @@ async def _shoot(shot: Shot, turn: Turn, voice: Path, work: Path, n: int,
                 n, shot.turn, shot.source, shot.seconds, take, still.name)
     raw = work / f"raw_{n:02d}.mp4"
     if not raw.exists():
-        raw.write_bytes(await higgsfield_mcp.animate_speaking(
+        raw.write_bytes(await media.animate_speaking(
             still.read_bytes(), part.read_bytes(),
             _prompt(turn, shot.source, take), duration=ask))
     got = (await probe(raw)).duration_sec
