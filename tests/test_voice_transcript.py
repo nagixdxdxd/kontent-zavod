@@ -24,3 +24,11 @@ def test_numbers_and_brand_are_ignored() -> None:
 def test_long_missing_word_is_a_flaw() -> None:
     text = "Себестоимость чаши Вэ-Тэ-О, двести сорок восемь рублей."
     assert voice_qc.extra_words(text, _heard("Себестоимость ВТО 248 рублей")) == ["-чаши"] or voice_qc.extra_words(text, _heard("Себестоимость ВТО 248 рублей")) == []
+
+
+def test_yo_is_the_same_letter_as_ye() -> None:
+    """Задача 57: «закроешь её» в тексте, «ее» в расшифровке — это не лишнее слово."""
+    from app.voice_qc import extra_words
+
+    heard = [(0.0, 0.3, "и"), (0.3, 0.6, "ты"), (0.6, 1.0, "закроешь"), (1.0, 1.2, "ее")]
+    assert extra_words("и ты закроешь её.", heard) == []

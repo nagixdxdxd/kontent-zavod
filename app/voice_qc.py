@@ -181,8 +181,10 @@ _BRAND = re.compile(r"в[эе]\W?т[эе]\W?о\b|\bвто\b|\b[vw]\.?t\.?o\b", r
 
 
 def _tokens(text: str) -> list[str]:
-    text = _BRAND.sub(" вто ", text.lower().replace("\u0301", ""))
-    words = re.findall(r"[а-яёa-z0-9]+", text)
+    # «ё» расшифровка пишет как «е»: без этого «закроешь её» против «ее» давало
+    # похожесть 0.5, и три чистых дубля подряд шли в брак (задача 57, 10.09).
+    text = _BRAND.sub(" вто ", text.lower().replace("\u0301", "").replace("ё", "е"))
+    words = re.findall(r"[а-яa-z0-9]+", text)
     # Числа расшифровка пишет цифрами, а текст — словами; сравнивать их нельзя,
     # поэтому и те и другие выбрасываем.
     return [w for w in words if not w.isdigit() and not _NUMERAL.match(w)]
