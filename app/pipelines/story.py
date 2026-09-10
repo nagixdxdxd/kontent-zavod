@@ -212,8 +212,12 @@ _BOWL = re.compile(r"\bbowls?\b", re.IGNORECASE)
 # фоне, дымка за банкой, «не его» руки — белый рукав, маникюр, кольца.
 _OTHER_LINE = re.compile(r"\b(caribbean|dominican\w*|nicaragua\w*|honduras|cuba\w*|habanos|"
                          r"brazil\w*|peru\w*|ecuador\w*|blend)\b", re.IGNORECASE)
-_EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the background, and "
-               "the air is perfectly clear.")
+# Экраны — задача 58 (11.09): на фото зала телевизор с логотипом TIMELESS, и
+# модель переносила его в фон трёх планов. Экраны на снимках закрашены, а в
+# задание дописано, что они выключены.
+_EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the background, every "
+               "TV screen in the room is switched off and black, and the air is perfectly "
+               "clear.")
 _HAND = re.compile(r"\b(hand|hands|fingers?|palm|thumb|wrist)\b", re.IGNORECASE)
 _HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand with short "
              "clean nails and a plain black shirt cuff, with no rings, no watch and no "
