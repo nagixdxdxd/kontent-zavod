@@ -109,3 +109,30 @@ def test_review_note_lists_the_plans() -> None:
          patch.object(story, "build_for_brief", return_value=_KB):
         note = _run(story.numbers_note(shots, "этапы продаж"))
     assert "план 1: 27" in note
+
+
+def test_proofreader_fixes_the_case() -> None:
+    """Задача 58: «если лица, принимающего решение, говорит» восемь раз."""
+    shots = [_shot(0, "Если лица, принимающего решение, говорит: дорого, отвечай так.")]
+    reply = json.dumps([{"idx": 0, "text": "Если лицо, принимающее решение, говорит: дорого, "
+                                          "отвечай так."}], ensure_ascii=False)
+    with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
+        got = _run(story._proofread(shots))
+    assert got[0].text.startswith("Если лицо, принимающее решение, говорит")
+
+
+def test_proofreader_may_not_touch_numbers() -> None:
+    shots = [_shot(0, "Сырьё в чаше стоит двести сорок восемь рублей.")]
+    reply = json.dumps([{"idx": 0, "text": "Сырьё в чаше стоит двести пятьдесят рублей."}],
+                       ensure_ascii=False)
+    with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
+        got = _run(story._proofread(shots))
+    assert got == shots
+
+
+def test_proofreader_may_not_rewrite_the_plan() -> None:
+    shots = [_shot(0, "Коротко и ясно.")]
+    reply = json.dumps([{"idx": 0, "text": "Совсем другой и гораздо более длинный текст плана."}],
+                       ensure_ascii=False)
+    with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
+        assert _run(story._proofread(shots)) == shots

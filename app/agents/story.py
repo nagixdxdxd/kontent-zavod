@@ -254,6 +254,58 @@ async def _split_long(shots: list[Shot]) -> list[Shot]:
             for n, s in enumerate(out)]
 
 
+# ---- Грамматика ---------------------------------------------------------------
+# Задача 58 (11.09): сценарист развернул «ЛПР» в «лица, принимающего решение» и
+# вставил эту форму во все фразы — «если лица, принимающего решение, говорит».
+# Озвучка прочитала бы это вслух. Корректор правит только падежи и согласование.
+_PROOFREAD = """Ты корректор закадрового текста учебного ролика WTO. Исправь в планах
+ТОЛЬКО грамматику: падежи, согласование, род и число. Смысл, слова, их порядок и
+числа не меняй. Частая ошибка — одна и та же форма вставлена во все фразы:
+«если лица, принимающего решение, говорит» вместо «если лицо, принимающее
+решение, говорит».
+
+Планы:
+{plans}
+
+Верни только планы, где что-то исправил: JSON-массив
+[{{"idx": номер, "text": "исправленный текст"}}]. Если ошибок нет — []."""
+
+
+async def _proofread(shots: list[Shot]) -> list[Shot]:
+    plans = "\n".join(f"{s.idx}: {s.text}" for s in shots)
+    try:
+        data = parse_llm_json(await complete(
+            _PROOFREAD.format(plans=plans), max_tokens=6000,
+            model=settings.scriptwriter_model or None))
+    except Exception as exc:  # noqa: BLE001 — без корректора текст остаётся как был
+        logger.warning("make_story: корректор не ответил — {}", str(exc)[:160])
+        return shots
+    fixed = list(shots)
+    changed = 0
+    for item in data if isinstance(data, list) else []:
+        try:
+            i, text = int(item["idx"]), str(item["text"]).strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not 0 <= i < len(shots) or not text or text == shots[i].text:
+            continue
+        old = shots[i].text
+        # Корректор не должен трогать числа и переписывать смысл.
+        if spoken_numbers(text) != spoken_numbers(old):
+            logger.warning("make_story: корректор тронул числа в плане {} — не беру", i)
+            continue
+        if not 0.8 <= len(text) / max(1, len(old)) <= 1.25:
+            logger.warning("make_story: корректор переписал план {} — не беру", i)
+            continue
+        s = fixed[i]
+        fixed[i] = Shot(idx=s.idx, text=text, image=s.image, motion=s.motion,
+                        product=s.product)
+        changed += 1
+    if changed:
+        logger.info("make_story: корректор поправил {} планов", changed)
+    return fixed
+
+
 async def numbers_note(shots: list[Shot], brief: str) -> str:
     """Строка-предупреждение к сценарию на согласование, если числа не сошлись."""
     context = build_for_brief(brief) + await notes_block()
@@ -305,6 +357,7 @@ async def make_story(
         raise ValueError(f"режиссёр не дал ни одного пригодного плана: {raw[:200]}")
 
     shots = shots[:max_shots]
+    shots = await _proofread(shots)
     shots = await _fix_numbers(shots, context, allowed_numbers(brief, context))
     shots = await _split_long(shots)
     logger.info(
