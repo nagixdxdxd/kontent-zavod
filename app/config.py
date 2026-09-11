@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # Заказчик 20.08: «нужно поработать с ударениями». Флаг — аварийный
     # выключатель, если метки вдруг начнут мешать голосу, а не помогать.
     voice_stress_marks: bool = True
+    # Омографы и незнакомые слова размечает языковая модель по смыслу фразы.
+    voice_stress_context: bool = True
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).

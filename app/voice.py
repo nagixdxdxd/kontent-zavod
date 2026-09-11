@@ -15,7 +15,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from app import voice_qc
+from app import stress_context, voice_qc
 from app.integrations import elevenlabs, whisperx
 from app.voice_text import for_speech
 
@@ -37,6 +37,8 @@ async def speak(text: str, voice_id: str, *, speaker: str | None = None,
     равно нужно собрать.
     """
     prepared = for_speech(text)
+    # Омографы и слова, которых нет в словаре, — по смыслу фразы (11.09).
+    prepared = await stress_context.fill(prepared)
     if prepared != text:
         logger.info("voice: текст подготовлен к озвучке ({} → {} знаков)",
                     len(text), len(prepared))
