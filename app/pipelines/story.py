@@ -133,7 +133,9 @@ _JAR = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held by
         "lid on, the whole jar is roughly as tall as it is wide. Never a tall narrow "
         "cylinder, never a slim tube. It fits between two fingers. "
         "Not a metal tin, not a screw cap. "
-        "ON TOP OF THE GLASS LID sits a round gold foil medallion: a scalloped gold "
+        "The lid is CLOSED, and a round gold foil medallion is glued FLAT onto its "
+        "top like a sticker, tilting with the lid and seen in the same perspective as "
+        "the jar: a scalloped gold "
         "rim, a black ring bearing WORLD TOBACCO ORIGINAL in gold serif capitals with "
         "the word EXTRACT in RED, and a small dark crest in the centre. "
         "Its label is BLACK with ornate gold borders and reads, "
@@ -297,7 +299,9 @@ _STEADY = ("Everything keeps its place, its count and its size from the first fr
            "the last, the air stays clear and the warm lamplight stays steady.")
 _DEFAULT_MOTION = "Very slow push-in, one continuous take."
 # У нас в чаше 7–8 граммов (заказчик 10.09), это тонкий рыхлый слой.
-_EIGHT_GRAMS = ("Any hookah bowl in the frame holds only a small 8-gram portion: a thin "
+# Задача 62, план 5: чаша лежала на боку, а табак из неё не высыпался.
+_EIGHT_GRAMS = ("Any hookah bowl in the frame stands upright on its base, open side up, "
+                "and holds only a small 8-gram portion: a thin "
                 "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
                 "all around it.")
 
