@@ -299,9 +299,14 @@ _STEADY = ("Everything keeps its place, its count and its size from the first fr
            "the last, the air stays clear and the warm lamplight stays steady.")
 _DEFAULT_MOTION = "Very slow push-in, one continuous take."
 # У нас в чаше 7–8 граммов (заказчик 10.09), это тонкий рыхлый слой.
-# Задача 62, план 5: чаша лежала на боку, а табак из неё не высыпался.
-_EIGHT_GRAMS = ("Any hookah bowl in the frame stands upright on its base, open side up, "
-                "and holds only a small 8-gram portion: a thin "
+# Задача 62, план 5: чаша лежала на боку, а табак из неё не высыпался. Кладёт её
+# так модель кадра, чтобы показать табак; «стоит донышком вниз» не помогло
+# (пересъём 12.09), поэтому говорим и про ракурс. Модель кадра, в отличие от
+# видео-модели, запрет понимает.
+_EIGHT_GRAMS = ("Any hookah bowl in the frame stands upright with its gold base flat on "
+                "the table and its opening facing up; it is never tipped over or lying "
+                "on its side. To show the tobacco inside, the camera looks down into the "
+                "bowl from above. The bowl holds only a small 8-gram portion: a thin "
                 "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
                 "all around it.")
 

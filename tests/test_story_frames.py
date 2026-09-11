@@ -334,5 +334,5 @@ def test_lone_hand_without_the_man_stays() -> None:
 def test_bowl_stands_upright_and_the_lid_is_closed() -> None:
     """Задача 62: чаша на боку с невысыпающимся табаком (план 5) и золотая печать,
     висящая над банкой отдельным диском (план 15)."""
-    assert "stands upright on its base" in _EIGHT_GRAMS
+    assert "opening facing up" in _EIGHT_GRAMS and "looks down into" in _EIGHT_GRAMS
     assert "glued FLAT" in story._JAR and "lid is CLOSED" in story._JAR
