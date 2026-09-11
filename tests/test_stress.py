@@ -40,9 +40,13 @@ def test_numerals_in_words() -> None:
     assert got == "Одна́ ба́нка, тремя́ у́глями, пя́тью ча́шами."
 
 
-def test_dictionary_error_overridden() -> None:
-    """В дампе OpenRussian «три́ста» — ошибка; норма триста́. Extra перекрывает."""
-    assert "триста́" in stress.mark("Стоит триста рублей.")
+def test_hundreds_keep_the_dictionary_stress() -> None:
+    """«Три́ста», как «две́сти». Раньше здесь закреплялось «триста́» — неверная правка
+    поверх верного дампа; «тристА» звучало в каждом расчёте маржи (заказчик 11.09:
+    «очень сильно страдают ударения»)."""
+    got = stress.mark("Стоит триста рублей.")
+    assert "три́ста" in got
+    assert "Сто́ит" in got
 
 
 def test_omograph_without_context_stays_unmarked() -> None:

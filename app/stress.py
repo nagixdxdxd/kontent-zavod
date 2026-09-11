@@ -78,7 +78,14 @@ def _load() -> dict[str, int]:
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
-            bare, stressed = line.split("\t")
+            parts = line.split("\t")
+            # Одна кривая строка не должна отключать все ударения: 11.09 строка
+            # без знака ударения роняла загрузку, и mark() отдавал текст без
+            # единой пометки во всех роликах.
+            if len(parts) != 2 or ACCENT not in parts[1]:
+                logger.warning("stress: пропускаю строку добавки без ударения: {!r}", line)
+                continue
+            bare, stressed = parts
             d[bare] = stressed.index(ACCENT) - 1
     _dict = d
     return d
