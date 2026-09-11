@@ -136,3 +136,56 @@ def test_client_panel_photos_are_not_jar_references(monkeypatch) -> None:
     refs = asyncio.run(story.product_refs())
     assert b"CLIENT-CARIBBEAN" not in refs
     assert len(refs) <= 6
+
+
+def test_bowl_is_never_pushed_onto_the_hookah() -> None:
+    """Заказчик 11.09: «забивочная чаша вставляется как трубка»."""
+    frame = _frame(_shot(
+        "A dark wooden table in the lounge: the master's hands in a black shirt placing a "
+        "dark ceramic bowl with a gold stem onto the hookah shaft, warm light.",
+        "The hands lower the bowl onto the hookah stem gently, slow push-in, one "
+        "continuous take."))
+    assert "onto the hookah" not in frame.look
+    assert "onto the hookah stem" not in frame.motion
+    assert story._HOOKAH_RIGHT in frame.look or "hookah" not in frame.look.split(" The only")[0]
+
+
+def test_assembled_hookah_is_described() -> None:
+    frame = _frame(_shot("A tall glass hookah stands on a low table in the lounge."))
+    assert story._HOOKAH_RIGHT in frame.look
+
+
+def test_lounge_word_alone_does_not_add_a_hookah() -> None:
+    frame = _frame(_shot("A premium dark hookah lounge at dusk, a jar on the table.",
+                         product=True))
+    assert story._HOOKAH_RIGHT not in frame.look
+
+
+def test_warm_light_only_and_no_green_on_the_face() -> None:
+    """Зелёные блики на лице мастера в уроке 58 приходили со снимка бара."""
+    assert "warm amber lamps" in story._EMPTY_ROOM
+    assert "green" in _NEGATIVE
+    names = [p.name for p in story.LOCATION_DIR.glob("*.jpg")]
+    assert "lounge_2.jpg" not in names
+
+
+def test_tobacco_into_the_bowl_is_kept() -> None:
+    """План 8 урока 58: «кладёт щепотку табака в чашу с золотой ножкой» — это нужная
+    забивка, а не чаша-трубка. Первая версия правила вычёркивала её."""
+    frame = _frame(_shot(
+        "A dark wooden table in the lounge: the master's hands in a black shirt laying a "
+        "small pinch of dark moist tobacco loosely into a dark ceramic bowl with a gold stem, "
+        "levelling the surface with fingertips."))
+    assert "laying a small pinch" in frame.look
+
+
+def test_bowl_close_up_gets_no_hookah() -> None:
+    """Крупный план чаши на столе не должен обрастать целым кальяном."""
+    frame = _frame(_shot("A low wooden table: a dark ceramic bowl with a gold stem resting "
+                         "on the table surface, warm light."))
+    assert story._HOOKAH_RIGHT not in frame.look
+
+
+def test_master_shot_without_hookah_gets_no_hookah() -> None:
+    frame = _frame(_shot("The hookah master wipes a glass on the bar."))
+    assert story._HOOKAH_RIGHT not in frame.look

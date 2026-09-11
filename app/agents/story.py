@@ -306,6 +306,73 @@ async def _proofread(shots: list[Shot]) -> list[Shot]:
     return fixed
 
 
+# ---- Сколько банок в ролике ----------------------------------------------------
+# Заказчик 11.09 по уроку 58: «очень много банок… давай уменьшим их количество
+# и там показывать кальяны… чтоб не в каждом кадре была банка». Банка стояла в
+# 26 планах из 33. Оставляем её примерно в каждом третьем плане и в последнем,
+# остальным даём новый кадр с кальяном по тому же тексту.
+_JAR_WORD = re.compile(r"\b(jars?|tins?)\b", re.IGNORECASE)
+
+_NO_JAR = """Ты режиссёр учебных роликов WTO. В ролике слишком много кадров с банкой
+табака: заказчик просит, чтобы банка была не в каждом кадре, а в остальных
+показывали кальяны.
+
+Для каждого плана ниже придумай НОВЫЙ кадр БЕЗ банки под тот же закадровый
+текст: собранный кальян на низком столике лаунжа, мастер несёт собранный кальян
+к столу, чаша с тонким слоем табака крупно, стеклянная колба, шланг с
+мундштуком, щипцы, зал. Кальян всегда уже собран: тёмная керамическая чаша
+стоит на самом верху тонкой металлической шахты, сбоку длинный шланг; чашу на
+кальян в кадре не ставят. Мастер, если он в кадре, занят делом руками и молчит.
+Ни дыма, ни других людей, ни денег, ни надписей. Кадр по-английски и тем же
+стилем, что исходный; движение — одна-две фразы, в конце `one continuous take`.
+
+Планы:
+{plans}
+
+Ответ — только JSON-массив: [{{"idx": номер, "image": "...", "motion": "..."}}]"""
+
+
+def _has_jar(shot: Shot) -> bool:
+    return shot.product or bool(_JAR_WORD.search(shot.image))
+
+
+def _jar_slots(n: int) -> set[int]:
+    """Где банке можно остаться: каждый третий план и последний."""
+    return {i for i in range(n) if i % 3 == 2} | {n - 1}
+
+
+async def _limit_jars(shots: list[Shot]) -> list[Shot]:
+    slots = _jar_slots(len(shots))
+    extra = [s for s in shots if _has_jar(s) and s.idx not in slots]
+    if not extra:
+        return shots
+    plans = "\n\n".join(f"{s.idx}: ТЕКСТ: {s.text}\nИСХОДНЫЙ КАДР: {s.image}" for s in extra)
+    try:
+        data = parse_llm_json(await complete(
+            _NO_JAR.format(plans=plans), max_tokens=12000,
+            model=settings.scriptwriter_model or None))
+    except Exception as exc:  # noqa: BLE001 — останутся банки, но ролик соберётся
+        logger.warning("make_story: кадры без банки не придумались — {}", str(exc)[:160])
+        return shots
+    out = list(shots)
+    done = 0
+    wanted = {s.idx for s in extra}
+    for item in data if isinstance(data, list) else []:
+        try:
+            i = int(item["idx"])
+            image = str(item["image"]).strip()
+            motion = str(item.get("motion") or "").strip() or "Slow push-in, one continuous take."
+        except (KeyError, TypeError, ValueError):
+            continue
+        if i not in wanted or not image or _JAR_WORD.search(image):
+            continue
+        out[i] = Shot(idx=i, text=shots[i].text, image=image, motion=motion, product=False)
+        done += 1
+    logger.info("make_story: банка осталась в {} планах из {}, заменил кадров {}",
+                sum(_has_jar(s) for s in out), len(out), done)
+    return out
+
+
 async def numbers_note(shots: list[Shot], brief: str) -> str:
     """Строка-предупреждение к сценарию на согласование, если числа не сошлись."""
     context = build_for_brief(brief) + await notes_block()
@@ -360,6 +427,7 @@ async def make_story(
     shots = await _proofread(shots)
     shots = await _fix_numbers(shots, context, allowed_numbers(brief, context))
     shots = await _split_long(shots)
+    shots = await _limit_jars(shots)
     logger.info(
         "make_story: {} планов, закадровый текст {} знаков",
         len(shots), sum(len(s.text) for s in shots),

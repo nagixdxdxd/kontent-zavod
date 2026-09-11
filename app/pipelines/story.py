@@ -216,8 +216,28 @@ _OTHER_LINE = re.compile(r"\b(caribbean|dominican\w*|nicaragua\w*|honduras|cuba\
 # модель переносила его в фон трёх планов. Экраны на снимках закрашены, а в
 # задание дописано, что они выключены.
 _EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the background, every "
-               "TV screen in the room is switched off and black, and the air is perfectly "
-               "clear.")
+               "TV screen in the room is switched off and black, the room is lit only by "
+               "warm amber lamps, and the air is perfectly clear.")
+# Заказчик 11.09 по уроку 58: «забивочная чаша вставляется как трубка, это
+# неправильно». Сценарист писал «руки опускают чашу на шахту кальяна», и модель
+# видео рисовала трубку, которую суют в кальян. Такие куски вычёркиваем, а
+# кальян в кадре всегда описываем уже собранным.
+# Ловим именно движение чаши НА кальян: «onto the top of a tall glass hookah»,
+# «lower the bowl onto the hookah stem». Слово «stem» само по себе не годится —
+# у нашей чаши своя золотая ножка, а «tobacco into a bowl» — нужная забивка.
+_BOWL_ON_HOOKAH = re.compile(
+    r"(?=.*\bbowls?\b)(?:"
+    r".*\b(?:onto|into|on top of|on to)\s+(?:the\s+|a\s+)?(?:top\s+of\s+(?:the\s+|a\s+)?)?"
+    r"(?:[\w-]+\s+){0,3}?(?:hookah|shaft|pipe|column)\b"
+    r"|.*\b(?:lower\w*|push\w*|insert\w*|attach\w*|mount\w*|screw\w*|slot\w*)\b.*"
+    r"\b(?:hookah|shaft|pipe)\b)", re.IGNORECASE)
+# Сам кальян, а не «hookah lounge», «hookah master», «hookah bowl» на столе.
+_HOOKAH_OBJECT = re.compile(
+    r"\bhookahs?\b(?!\s+(lounge|master|bar|menu|bowl|things|hose|tongs|tools?)\b)",
+    re.IGNORECASE)
+_HOOKAH_RIGHT = ("Any hookah in the frame is already fully assembled: a clear glass base, a "
+                 "slim dark metal shaft rising from it, the dark ceramic bowl sitting on the "
+                 "very top of the shaft, and a long hose at the side.")
 _HAND = re.compile(r"\b(hand|hands|fingers?|palm|thumb|wrist)\b", re.IGNORECASE)
 _HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand with short "
              "clean nails and a plain black shirt cuff, with no rings, no watch and no "
@@ -236,7 +256,9 @@ _EIGHT_GRAMS = ("Any hookah bowl in the frame holds only a small 8-gram portion:
 _NEGATIVE = ("smoke, steam or vapour of any kind, smoke coming from hands or fingers, "
              "the man gesturing in the air, talking or addressing the jar, the jar "
              "changing size, an oversized jar, a heaped mound of tobacco in a bowl, "
-             "a second person, extra people in the background")
+             "a second person, extra people in the background, a bowl pushed onto the "
+             "hookah or into anything like a tube, green, blue or neon light on the man's "
+             "face or skin")
 
 
 def _drop_clauses(text: str, bad: re.Pattern[str]) -> str:
@@ -268,7 +290,7 @@ def _frame(shot: Shot) -> Frame:
         look = _WRONG_TIN.sub("glass jar", look)
     look, motion = _SMOKE_TAIL.sub("", look), _SMOKE_TAIL.sub("", motion)
     for bad, what in ((_GESTURE, "жесты"), (_SMOKE, "дым"), (_HEAP, "гору табака"),
-                      (_CROWD, "второго человека")):
+                      (_CROWD, "второго человека"), (_BOWL_ON_HOOKAH, "чашу-трубку")):
         if bad.search(look) or bad.search(motion):
             logger.info("story: план {} — убираю {}", shot.idx, what)
             look, motion = _drop_clauses(look, bad), _drop_clauses(motion, bad)
@@ -276,6 +298,9 @@ def _frame(shot: Shot) -> Frame:
         logger.info("story: план {} — убираю чужую линейку с этикетки", shot.idx)
         look = _drop_clauses(look, _OTHER_LINE)
     person = bool(_PERSON.search(look))
+    # Смотрим на задание сценариста ДО наших дописок: в них самих есть слово
+    # «hookah» («hookah bowl», «hookah things»), и кальян приписывался всем.
+    hookah = bool(_HOOKAH_OBJECT.search(look))
     if jar:
         look = f"{look} {_JAR} {_JAR_WITH_MAN if person else _JAR_HERO}"
     if _MONEY.search(look):
@@ -288,6 +313,8 @@ def _frame(shot: Shot) -> Frame:
         look = f"{look} {_HIS_HAND}"
     if _BOWL.search(look):
         look = f"{look} {_EIGHT_GRAMS}"
+    if hookah:
+        look = f"{look} {_HOOKAH_RIGHT}"
     look = f"{look} {_EMPTY_ROOM}"
     if _WRONG_PACKING.search(motion):
         logger.info("story: план {} — правлю забивку в задании", shot.idx)

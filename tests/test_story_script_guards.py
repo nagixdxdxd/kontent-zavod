@@ -136,3 +136,29 @@ def test_proofreader_may_not_rewrite_the_plan() -> None:
                        ensure_ascii=False)
     with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
         assert _run(story._proofread(shots)) == shots
+
+
+def _jar_shot(i: int) -> Shot:
+    return Shot(idx=i, text=f"План {i}.", image="A SMALL GLASS jar on a table.",
+                motion="Slow push-in.", product=True)
+
+
+def test_jar_stays_in_every_third_plan_and_the_last() -> None:
+    """Заказчик 11.09: «чтоб не в каждом кадре была банка» — было 26 из 33."""
+    shots = [_jar_shot(i) for i in range(9)]
+    reply = json.dumps([{"idx": i, "image": "A fully assembled hookah on a low table.",
+                         "motion": "Slow push-in, one continuous take."}
+                        for i in range(9)], ensure_ascii=False)
+    with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
+        got = _run(story._limit_jars(shots))
+    assert [i for i, s in enumerate(got) if s.product] == [2, 5, 8]
+    assert all(s.text == shots[i].text for i, s in enumerate(got))
+    assert "hookah" in got[0].image
+
+
+def test_new_frame_with_a_jar_is_rejected() -> None:
+    shots = [_jar_shot(0), _jar_shot(1)]
+    reply = json.dumps([{"idx": 0, "image": "Another jar on a shelf.", "motion": "m"}])
+    with patch.object(story, "complete", new=AsyncMock(return_value=reply)):
+        got = _run(story._limit_jars(shots))
+    assert got[0].product and "jar" in got[0].image
