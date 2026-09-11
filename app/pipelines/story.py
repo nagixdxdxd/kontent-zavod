@@ -636,6 +636,16 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
     return dest
 
 
+# Цветокоррекция готового ролика. Заказчик 11.09: «мне не нравится этот зелёный
+# цвет, который вылезает на человека». Слова «только тёплый свет» в задании не
+# хватило: в уроке 59 на мастере снова вышли зелёные и синие отсветы (их модель
+# берёт с синих экранов и растений на снимках зала). Весь ролик в тёплом
+# янтаре, зелёный, бирюзовый и синий в кадре — только паразитные блики, поэтому
+# их гасим целиком. Сила 20 подобрана на кадрах урока 59: при 5 синий остаётся,
+# при 60 картинка сереет; кожа, дерево и золото на банке не задеты.
+_GRADE = "huesaturation=colors=g+c+b:saturation=-1:strength=20"
+
+
 async def _assemble(parts: list[Path], voice: Path, total: float, work: Path) -> bytes:
     lst = work / "_parts.txt"
     lst.write_text("".join(f"file '{p}'\n" for p in parts))
@@ -655,7 +665,7 @@ async def _assemble(parts: list[Path], voice: Path, total: float, work: Path) ->
     hold = f"tpad=stop_mode=clone:stop_duration={pad:.2f}," if pad > 0.05 else ""
     await run_checked(
         "ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(voice),
-        "-vf", f"{hold}fade=t=in:st=0:d={settings.story_fade_in_sec},"
+        "-vf", f"{hold}{_GRADE},fade=t=in:st=0:d={settings.story_fade_in_sec},"
                f"fade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec}",
         "-af", f"afade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec},apad",
         "-t", f"{total:.2f}",

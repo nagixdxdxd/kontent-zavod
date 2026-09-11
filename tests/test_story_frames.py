@@ -200,3 +200,24 @@ def test_bowl_already_on_the_hookah_is_kept() -> None:
         "a gold rim already mounted atop an assembled hookah, the thin metal stem visible "
         "below."))
     assert "lay a small pinch" in frame.look
+
+
+def test_final_cut_mutes_green_and_blue_spill(monkeypatch, tmp_path) -> None:
+    """Заказчик 11.09: «зелёный цвет вылезает на человека». Гасим при сборке."""
+    import asyncio
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def fake_run(*args):
+        calls.append(args)
+
+    async def fake_probe(_path):
+        return SimpleNamespace(duration_sec=10.0)
+
+    monkeypatch.setattr(story, "run_checked", fake_run)
+    monkeypatch.setattr(story, "probe", fake_probe)
+    (tmp_path / "story.mp4").write_bytes(b"x")
+    asyncio.run(story._assemble([tmp_path / "a.mp4"], tmp_path / "v.wav", 10.0, tmp_path))
+    filters = [a[a.index("-vf") + 1] for a in calls if "-vf" in a]
+    assert any("huesaturation=colors=g+c+b" in f for f in filters)
