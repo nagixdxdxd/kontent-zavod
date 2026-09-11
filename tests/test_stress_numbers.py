@@ -27,3 +27,8 @@ def test_bad_extra_line_does_not_switch_off_all_stress(monkeypatch, tmp_path) ->
     monkeypatch.setattr(stress, "_dict", None)
     assert stress.mark("маржа") == "ма́ржа"
     assert stress.mark("триста") == "три́ста"
+
+
+def test_fermentation_like_presentation() -> None:
+    """Проверка на слух 11.09 поймала «ферме́нтацию» в словаре — верно «фермента́ция»."""
+    assert stress.mark("ферментации") == "фермента́ции"
