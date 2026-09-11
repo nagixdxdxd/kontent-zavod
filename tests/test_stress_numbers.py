@@ -32,3 +32,10 @@ def test_bad_extra_line_does_not_switch_off_all_stress(monkeypatch, tmp_path) ->
 def test_fermentation_like_presentation() -> None:
     """Проверка на слух 11.09 поймала «ферме́нтацию» в словаре — верно «фермента́ция»."""
     assert stress.mark("ферментации") == "фермента́ции"
+
+
+def test_oblique_numerals_are_in_the_dictionary() -> None:
+    """Урок 59: без словаря разметка по смыслу дала «восьмидеся́ти» — верно «восьми́десяти»."""
+    got = stress.mark("против восьмидесяти одной тысячи, пятидесяти, шестидесяти, пятисот")
+    for want in ("восьми́десяти", "пяти́десяти", "шести́десяти", "пятисо́т"):
+        assert want in got
