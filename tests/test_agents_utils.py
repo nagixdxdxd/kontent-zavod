@@ -197,3 +197,19 @@ def test_scriptwriters_use_dedicated_model() -> None:
             asyncio.run(dialog.make_dialog("тема", min_turns=1, max_turns=2))
     assert captured["model"] == "anthropic/claude-sonnet-4.5"
 
+
+
+def test_story_script_is_asked_again_after_a_cut_answer() -> None:
+    """Задача 62 (12.09): ответ сценариста оборвался посреди JSON — просим заново."""
+    from app.agents import story
+
+    replies = ['```json\n[\n  {"text": "Амбассадор выходит в зал", "image": "A ', "[]"]
+
+    async def fake_complete(prompt: str, *, max_tokens: int, model: str | None = None) -> str:
+        return replies.pop(0)
+
+    with patch.object(story, "complete", new=fake_complete), \
+         patch.object(story, "notes_block", new=AsyncMock(return_value="")):
+        with pytest.raises(ValueError):
+            asyncio.run(story.make_story("тема", min_shots=1, max_shots=2))
+    assert replies == []

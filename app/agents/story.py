@@ -385,6 +385,9 @@ async def numbers_note(shots: list[Shot], brief: str) -> str:
     return f"\n\n⚠️ Этих чисел нет в материалах — проверьте перед «Снимаем»: {listed}"
 
 
+_SCRIPT_ATTEMPTS = 3
+
+
 async def make_story(
     brief: str, *, min_shots: int = 6, max_shots: int = 12, note: str | None = None
 ) -> list[Shot]:
@@ -398,11 +401,23 @@ async def make_story(
         min_shots=min_shots,
         max_shots=max_shots,
     )
-    raw = await complete(prompt, max_tokens=16000,
-                         model=settings.scriptwriter_model or None)
-    data = parse_llm_json(raw)
-    if not isinstance(data, list):
-        raise ValueError(f"режиссёр вернул не список планов: {raw[:200]}")
+    # 12.09 задача 62 упала на ответе в 630 знаков, оборванном посреди JSON:
+    # разовый сбой провайдера. Сценарий ещё бесплатный — просим заново.
+    for attempt in range(1, _SCRIPT_ATTEMPTS + 1):
+        raw = await complete(prompt, max_tokens=16000,
+                             model=settings.scriptwriter_model or None)
+        try:
+            data = parse_llm_json(raw)
+        except ValueError as exc:
+            if attempt == _SCRIPT_ATTEMPTS:
+                raise
+            logger.warning("make_story: ответ сценариста не разобрался (попытка {}/{}): {}",
+                           attempt, _SCRIPT_ATTEMPTS, str(exc)[:160])
+            continue
+        if isinstance(data, list):
+            break
+        if attempt == _SCRIPT_ATTEMPTS:
+            raise ValueError(f"режиссёр вернул не список планов: {raw[:200]}")
 
     shots: list[Shot] = []
     for item in data:
