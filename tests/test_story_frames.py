@@ -336,3 +336,22 @@ def test_bowl_stands_upright_and_the_lid_is_closed() -> None:
     висящая над банкой отдельным диском (план 15)."""
     assert "opening facing up" in _EIGHT_GRAMS and "looks down into" in _EIGHT_GRAMS
     assert "glued FLAT" in story._JAR and "lid is CLOSED" in story._JAR
+
+
+def test_shot_already_animated_draws_no_new_still(monkeypatch, tmp_path) -> None:
+    """Задача 62: после правки описания банки перезапуск рисовал кадры заново для
+    планов, у которых клип уже снят, — и упал на upload 500."""
+    import asyncio
+
+    async def no_image(*_a, **_k):
+        raise AssertionError("кадр для уже снятого плана рисовать не нужно")
+
+    async def fake_run(*_args):
+        return None
+
+    monkeypatch.setattr(story.media, "image", no_image)
+    monkeypatch.setattr(story, "_readable_still", no_image)
+    monkeypatch.setattr(story, "run_checked", fake_run)
+    (tmp_path / "raw_00.mp4").write_bytes(b"clip")
+    shot = _shot("A close view of a SMALL GLASS jar on a table.", product=True)
+    asyncio.run(story._shot_clip(shot, 5.0, tmp_path))

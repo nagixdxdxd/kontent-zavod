@@ -684,7 +684,11 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
     frame = _frame(shot)
     key = md5(f"{frame.look}|{frame.jar}".encode()).hexdigest()[:12]
     still = work / f"still_{key}.png"
-    if not still.exists():
+    raw = work / f"raw_{shot.idx:02d}.mp4"
+    # Клип уже снят — кадр не нужен. Иначе правка описания банки меняет ключ
+    # кадра, и перезапуск рисует заново кадры всех товарных планов, которые
+    # оживлять не будет (задача 62, 12.09: лишние кредиты и падение на upload 500).
+    if not raw.exists() and not still.exists():
         if frame.jar and not frame.person:
             data = await _readable_still(frame.look, await product_refs())
         elif frame.jar:
@@ -697,7 +701,6 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
                                      refs=location_refs(face=frame.person) or None)
         still.write_bytes(data)
 
-    raw = work / f"raw_{shot.idx:02d}.mp4"
     if not raw.exists():
         raw.write_bytes(await media.animate(
             still.read_bytes(), frame.motion, duration=_clip_seconds(seconds),
