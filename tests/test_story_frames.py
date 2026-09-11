@@ -189,3 +189,14 @@ def test_bowl_close_up_gets_no_hookah() -> None:
 def test_master_shot_without_hookah_gets_no_hookah() -> None:
     frame = _frame(_shot("The hookah master wipes a glass on the bar."))
     assert story._HOOKAH_RIGHT not in frame.look
+
+
+def test_bowl_already_on_the_hookah_is_kept() -> None:
+    """План 10 урока 59: «кладёт щепотку в чашу, которая уже стоит на кальяне» — это
+    верная забивка, а правило с «mounted» стирало и пальцы, и чашу."""
+    frame = _frame(_shot(
+        "A close view of a low dark wood table at dusk. The master's fingers in a plain black "
+        "sleeve lay a small pinch of dark moist tobacco loosely into a dark ceramic bowl with "
+        "a gold rim already mounted atop an assembled hookah, the thin metal stem visible "
+        "below."))
+    assert "lay a small pinch" in frame.look

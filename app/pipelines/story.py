@@ -225,11 +225,13 @@ _EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the backgro
 # Ловим именно движение чаши НА кальян: «onto the top of a tall glass hookah»,
 # «lower the bowl onto the hookah stem». Слово «stem» само по себе не годится —
 # у нашей чаши своя золотая ножка, а «tobacco into a bowl» — нужная забивка.
+# «Mounted» тоже не годится: «чаша уже стоит на собранном кальяне» — это
+# состояние, а не движение, и правило стёрло забивку в плане 10 урока 59.
 _BOWL_ON_HOOKAH = re.compile(
     r"(?=.*\bbowls?\b)(?:"
     r".*\b(?:onto|into|on top of|on to)\s+(?:the\s+|a\s+)?(?:top\s+of\s+(?:the\s+|a\s+)?)?"
     r"(?:[\w-]+\s+){0,3}?(?:hookah|shaft|pipe|column)\b"
-    r"|.*\b(?:lower\w*|push\w*|insert\w*|attach\w*|mount\w*|screw\w*|slot\w*)\b.*"
+    r"|.*\b(?:lower\w*|push\w*|insert\w*|attach\w*|screw\w*|slot\w*)\b.*"
     r"\b(?:hookah|shaft|pipe)\b)", re.IGNORECASE)
 # Сам кальян, а не «hookah lounge», «hookah master», «hookah bowl» на столе.
 _HOOKAH_OBJECT = re.compile(
