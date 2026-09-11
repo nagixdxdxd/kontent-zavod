@@ -117,3 +117,11 @@ def test_full_pipeline_price_sentence() -> None:
     assert "ма́ржу" in got
     assert "рубле́й" in got
     assert got.replace(ACC, "").startswith("Скажите: давайте разберём маржу")
+
+
+def test_ambassador_is_stressed_on_o() -> None:
+    """Заказчик 12.09: «амбассадо́ра — ударение на „о“». До этого в словаре стояло
+    «амбасса́дор» — я неверно понял его замечание по уроку 59."""
+    from app import stress as _stress
+    for word in ("амбассадор", "амбассадора", "амбассадору", "амбассадором", "амбассадоров"):
+        assert _stress.mark(word) == word.replace("до", "до\u0301", 1)
