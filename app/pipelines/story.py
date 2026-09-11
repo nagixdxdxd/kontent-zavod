@@ -237,30 +237,75 @@ _BOWL_ON_HOOKAH = re.compile(
 _HOOKAH_OBJECT = re.compile(
     r"\bhookahs?\b(?!\s+(lounge|master|bar|menu|bowl|things|hose|tongs|tools?)\b)",
     re.IGNORECASE)
-_HOOKAH_RIGHT = ("Any hookah in the frame is already fully assembled: a clear glass base, a "
-                 "slim dark metal shaft rising from it, the dark ceramic bowl sitting on the "
-                 "very top of the shaft, and a long hose at the side.")
+# Заказчик 12.09 по уроку 59, 1:00: «табак сразу над колбой» — модель рисовала
+# чашу прямо на колбе, без шахты. Высоту шахты и поднос называем прямо, а про
+# жар говорим только «на чаше ничего нет»: слово «угли» модель рисует углями.
+_HOOKAH_RIGHT = ("Any hookah in the frame is a single tall hookah, already fully assembled "
+                 "and standing still on its own: a clear glass base at the bottom, a slim "
+                 "dark metal shaft rising well above the base with a small round metal tray "
+                 "on it, the dark ceramic bowl sitting on the very top of the shaft far above "
+                 "the glass, and a long hose hanging loosely at the side. The bowl holds only "
+                 "tobacco with nothing on top of it.")
 _HAND = re.compile(r"\b(hand|hands|fingers?|palm|thumb|wrist)\b", re.IGNORECASE)
 _HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand with short "
              "clean nails and a plain black shirt cuff, with no rings, no watch and no "
              "bracelet.")
 # Слово «gesture» сюда не пишем даже с «never»: модель цепляется за само слово.
-_BUSY = ("He is silent and busy with his hands on the hookah things in front of him, "
-         "his eyes on his own hands; both hands stay on the objects.")
-_BUSY_MOTION = ("His hands keep working on the objects in front of him the whole time "
-                "and his mouth stays closed.")
+# Прежняя версия — «руки заняты кальянными вещами» — сама заводила мастера к
+# кальяну: в уроке 59 он брал угли руками там, где по сценарию шёл по залу или
+# писал в блокноте (заказчик 12.09, 0:05 и 0:25). Поэтому ничего не называем.
+_BUSY = ("He is silent with his mouth closed, his eyes lowered to what is in front of "
+         "him, and his hands do only what is described here.")
+_BUSY_MOTION = ("His hands do only what is described, touch nothing else, and his mouth "
+                "stays closed.")
+# Заказчик 12.09 по уроку 59: угли руками, щипцы висят в воздухе, дым из чаши,
+# которую никто не курит. Жар в кадре не нужен вовсе: кальян стоит незажжённым.
+_COALS = re.compile(r"\b(coals?|charcoal\w*|embers?|tongs|kaloud\w*|"
+                    r"heat[- ]?management|burning|smoulder\w*|flames?|lighters?|"
+                    r"torch\w*|flashlight\w*|fire)\b", re.IGNORECASE)
+# Там же, 0:05 и 4:10: мастер уносит чашу, а она остаётся на кальяне; идёт с
+# кальяном и растягивает шланг «до невозможности». Руки мастера кальяна не
+# касаются — вычёркиваем всю фразу: куски после запятых без неё бессмысленны.
+_HANDLE_HOOKAH = re.compile(
+    r"(?=.*(?:\bhookahs?\b(?!\s+(?:lounge|master|bar|menu|bowl|things|tools?)\b)"
+    r"|\b(?:hose|shaft|glass base)\b))"
+    r"(?=.*\b(?:master|man|he|his|hands?|fingers?)\b)"
+    r"(?=.*\b(?:carr(?:y|ies|ying|ied)|lift\w*|pick\w*|brings?|bringing|brought|"
+    r"moves?|moving|hold(?:s|ing)?|grab\w*|drag\w*|pull\w*|stretch\w*|extend\w*|tug\w*|"
+    r"sets?|setting|plac\w*|adjust\w*|touch\w*|wip\w*|polish\w*|lower\w*|"
+    r"releas\w*|withdraw\w*|reach\w*|grip\w*|turn\w*|rotat\w*|spin\w*|"
+    r"assembl(?:e|es|ing))\b)", re.IGNORECASE)
+# Задача 60, план 4: «рядом на столе лежит шахта кальяна» — кальян по частям.
+_LOOSE_SHAFT = re.compile(r"\bshaft\b[^.;]*\b(?:lies|lying|laid|rests|resting)\b",
+                          re.IGNORECASE)
+_PRONOUN = re.compile(r"\b(he|his|him)\b", re.IGNORECASE)
+# «Фокус переходит на дальние чаши» после вычеркнутого ряда чаш: модель видео
+# их дорисует прямо в движении камеры (задача 60, план 3).
+_PLURAL = re.compile(r"\b(bowls|hookahs)\b", re.IGNORECASE)
+# Там же, 2:16 и 2:23: «стопка из двенадцати чаш» — чаши растут и множатся прямо
+# в кадре, стоят друг на друге. Ряды и кольца из одинаковых вещей модель видео
+# размножает, поэтому в кадре одна чаша и один кальян.
+_MANY = re.compile(
+    r"\b(stack\w*|tower\w*|rows?\s+of|ring\s+of|circle\s+of|line\s+of|pair\s+of|"
+    r"dozens?|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|"
+    r"many|multiple|\d+)\s+(?:[\w-]+\s+){0,4}?(?:bowls|hookahs))\b", re.IGNORECASE)
+# Поля запретов у Kling 3.0 на Higgsfield нет, а список запретов, вписанный в
+# само задание, называл модели дым, синий свет и чашу-трубку — и она их рисовала
+# (урок 59: дым на 0:25, 0:28, 0:51, синий блик на 0:46, фонарь на 3:17).
+# Поэтому говорим только то, что в кадре должно быть.
+_STEADY = ("Everything keeps its place, its count and its size from the first frame to "
+           "the last, the air stays clear and the warm lamplight stays steady.")
+_DEFAULT_MOTION = "Very slow push-in, one continuous take."
 # У нас в чаше 7–8 граммов (заказчик 10.09), это тонкий рыхлый слой.
 _EIGHT_GRAMS = ("Any hookah bowl in the frame holds only a small 8-gram portion: a thin "
                 "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
                 "all around it.")
-# Для оживления есть отдельное поле запретов — туда и кладём то, что модель
-# видео добавляет сама, даже когда в задании этого нет.
-_NEGATIVE = ("smoke, steam or vapour of any kind, smoke coming from hands or fingers, "
-             "the man gesturing in the air, talking or addressing the jar, the jar "
-             "changing size, an oversized jar, a heaped mound of tobacco in a bowl, "
-             "a second person, extra people in the background, a bowl pushed onto the "
-             "hookah or into anything like a tube, green, blue or neon light on the man's "
-             "face or skin")
+
+
+def _drop_sentences(text: str, bad: re.Pattern[str]) -> str:
+    """Вычеркнуть из задания целые предложения, где есть `bad`."""
+    kept = [s for s in re.split(r"(?<=[.;])\s+", text.strip()) if s and not bad.search(s)]
+    return " ".join(kept)
 
 
 def _drop_clauses(text: str, bad: re.Pattern[str]) -> str:
@@ -291,15 +336,35 @@ def _frame(shot: Shot) -> Frame:
         logger.info("story: план {} — правлю жестянку на банку", shot.idx)
         look = _WRONG_TIN.sub("glass jar", look)
     look, motion = _SMOKE_TAIL.sub("", look), _SMOKE_TAIL.sub("", motion)
+    # Стопки и ряды — целыми фразами: «каждая с тонким слоем табака» после
+    # вычеркнутой «стопки из двенадцати чаш» сама по себе ничего не значит.
+    for bad, what in ((_HANDLE_HOOKAH, "руки на кальяне"), (_MANY, "стопки и ряды"),
+                      (_LOOSE_SHAFT, "разобранный кальян")):
+        if bad.search(look) or bad.search(motion):
+            logger.info("story: план {} — убираю {}", shot.idx, what)
+            look, motion = _drop_sentences(look, bad), _drop_sentences(motion, bad)
     for bad, what in ((_GESTURE, "жесты"), (_SMOKE, "дым"), (_HEAP, "гору табака"),
-                      (_CROWD, "второго человека"), (_BOWL_ON_HOOKAH, "чашу-трубку")):
+                      (_CROWD, "второго человека"), (_BOWL_ON_HOOKAH, "чашу-трубку"),
+                      (_COALS, "угли и щипцы"), (_PLURAL, "лишние чаши")):
         if bad.search(look) or bad.search(motion):
             logger.info("story: план {} — убираю {}", shot.idx, what)
             look, motion = _drop_clauses(look, bad), _drop_clauses(motion, bad)
+    if not motion.strip():
+        motion = _DEFAULT_MOTION
     if jar and _OTHER_LINE.search(look):
         logger.info("story: план {} — убираю чужую линейку с этикетки", shot.idx)
         look = _drop_clauses(look, _OTHER_LINE)
     person = bool(_PERSON.search(look))
+    if not person:
+        # Мастера вычеркнули вместе с кальяном в руках, а «он идёт» осталось:
+        # кадр без человека, и видео-модель дорисует чужое лицо (урок 59, план 19).
+        alone = [s for s in re.split(r"(?<=[.;])\s+", look.strip())
+                 if not (_PRONOUN.search(s) and not _HAND.search(s))]
+        still_moving = _drop_sentences(motion, re.compile(
+            r"\b(man|men|master|he|his|him|person|guy)\b", re.IGNORECASE))
+        if len(alone) != len(re.split(r"(?<=[.;])\s+", look.strip())) or still_moving != motion:
+            logger.info("story: план {} — человека в кадре нет, убираю его из задания", shot.idx)
+        look, motion = " ".join(alone), still_moving or _DEFAULT_MOTION
     # Смотрим на задание сценариста ДО наших дописок: в них самих есть слово
     # «hookah» («hookah bowl», «hookah things»), и кальян приписывался всем.
     hookah = bool(_HOOKAH_OBJECT.search(look))
@@ -321,6 +386,7 @@ def _frame(shot: Shot) -> Frame:
     if _WRONG_PACKING.search(motion):
         logger.info("story: план {} — правлю забивку в задании", shot.idx)
         motion = f"{motion} {_RIGHT_PACKING}"
+    motion = f"{motion} {_STEADY}"
     return Frame(look=look, motion=motion, jar=jar, person=person)
 
 
@@ -624,7 +690,6 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
     if not raw.exists():
         raw.write_bytes(await media.animate(
             still.read_bytes(), frame.motion, duration=_clip_seconds(seconds),
-            negative=_NEGATIVE,
         ))
 
     await run_checked(

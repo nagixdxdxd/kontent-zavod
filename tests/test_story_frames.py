@@ -10,7 +10,7 @@ from __future__ import annotations
 from app.agents.story import Shot
 from app.pipelines import story
 from app.pipelines.story import (
-    _EIGHT_GRAMS, _JAR_HERO, _JAR_WITH_MAN, _NEGATIVE, _drop_clauses, _frame, _GESTURE,
+    _EIGHT_GRAMS, _JAR_HERO, _JAR_WITH_MAN, _drop_clauses, _frame, _GESTURE,
 )
 
 
@@ -32,7 +32,7 @@ def test_man_no_longer_talks_to_the_jar() -> None:
     assert "questioning" not in frame.look and "gesture." not in frame.look
     assert "in the gesture" not in frame.motion
     assert frame.person and frame.jar
-    assert "busy with his hands" in frame.look
+    assert story._BUSY in frame.look
     assert "mouth stays closed" in frame.motion
 
 
@@ -54,10 +54,9 @@ def test_product_close_up_keeps_the_hero_jar() -> None:
 def test_smoke_is_gone_but_the_hookah_stays() -> None:
     """План 18: «кальян с чашей, из которой идёт тонкий дым» + дым в движении."""
     frame = _frame(_shot(
-        "The hookah master walks through the room carrying a tall glass hookah with a "
-        "dark ceramic bowl emitting thin smoke.",
-        "The master walks slowly through the lounge, smoke drifts across the frame, "
-        "slow dolly-back following him, one continuous take."))
+        "A tall glass hookah with a dark ceramic bowl emitting thin smoke stands on a "
+        "low table.",
+        "Smoke drifts across the frame, slow dolly-back, one continuous take."))
     assert "smoke" not in frame.look.lower()
     assert "smoke" not in frame.motion.lower()
     assert "tall glass hookah" in frame.look
@@ -90,10 +89,92 @@ def test_drop_clauses_keeps_the_rest_of_the_sentence() -> None:
     assert got == "The master stands behind the counter. Around him: glass hookahs."
 
 
-def test_animation_gets_the_forbidden_list() -> None:
-    for word in ("smoke coming from hands", "addressing the jar", "second person",
-                 "heaped mound"):
-        assert word in _NEGATIVE
+def test_animation_never_names_what_must_not_appear() -> None:
+    """У Kling на Higgsfield нет поля запретов, а вписанный в задание список сам
+    называл модели дым и синий свет — урок 59, заказчик 12.09."""
+    frame = _frame(_shot("A tall glass hookah stands on a low table."))
+    assert frame.motion.endswith(story._STEADY)
+    for word in ("smoke", "blue", "neon", "tube", "coal"):
+        assert word not in frame.motion.lower()
+        assert word not in story._BUSY.lower() + story._HOOKAH_RIGHT.lower()
+
+
+def test_busy_hands_do_not_lead_the_man_to_the_hookah() -> None:
+    """0:05 и 0:25 урока 59: мастер шёл по залу и писал в блокнот, а дописка
+    «руки заняты кальянными вещами» давала ему в руки угли."""
+    assert "hookah" not in story._BUSY.lower()
+    assert "hookah" not in story._BUSY_MOTION.lower()
+
+
+def test_no_coals_and_no_tongs() -> None:
+    frame = _frame(_shot(
+        "A close view of a tall hookah on a low table, a glowing coal on the bowl, slim "
+        "brass tongs beside it, warm light.",
+        "The tongs lift the coal slowly, one continuous take."))
+    assert "tongs" not in frame.look and "coal" not in frame.look
+    assert "tongs" not in frame.motion and "coal" not in frame.motion
+    assert "nothing on top of it" in frame.look
+
+
+def test_master_never_carries_the_hookah() -> None:
+    """4:10 урока 59: мастер идёт с кальяном и растягивает шланг; 0:05 — уносит
+    чашу, а она остаётся на кальяне. План 0 задачи 60 — дословно."""
+    frame = _frame(_shot(
+        "A premium dark hookah lounge at evening. The lounge's hookah master, a young man "
+        "with dark hair and a short dark beard, in a plain black shirt, walks through the "
+        "lounge carrying a fully assembled tall hookah: a clear glass base, a slim dark "
+        "metal shaft, the dark ceramic bowl sitting on the very top of the shaft, a long "
+        "hose at the side. Low leather tables, warm pools of light in deep shadow.",
+        "The master walks forward through the lounge, the hookah moving steadily in his "
+        "hands, slow tracking shot following him, one continuous take."))
+    assert "carrying" not in frame.look
+    assert "moving steadily" not in frame.motion
+    assert "Low leather tables" in frame.look
+    assert frame.motion.strip()
+
+
+def test_man_dropped_with_the_hookah_leaves_the_motion_too() -> None:
+    """План 19 урока 59: мастера с кальяном в руках вычеркнули, а «мастер идёт»
+    в движении осталось — видео-модель дорисовала бы чужого человека."""
+    frame = _frame(_shot(
+        "A wide view of the lounge interior at evening. The master walks slowly across the "
+        "space carrying a fully assembled tall hookah. Around him: brown leather couches.",
+        "The master walks forward, camera follows slowly, one continuous take."))
+    assert not frame.person
+    assert "master" not in frame.motion.lower()
+    assert frame.motion.startswith(story._DEFAULT_MOTION)
+    assert "Around him" not in frame.look
+
+
+def test_loose_hookah_shaft_is_removed_but_the_packing_stays() -> None:
+    """План 4 задачи 60: мастер забивает чашу, а рядом лежит шахта кальяна."""
+    frame = _frame(_shot(
+        "A dark wood preparation table in the lounge at evening. The hookah master's hands "
+        "hold a dark ceramic bowl with a gold stem, fingers gently levelling a small amount "
+        "of dark moist tobacco in the bowl. Beside the bowl, a slim dark metal hookah shaft "
+        "lies on the table, warm side light catching the metal texture."))
+    assert "fingers gently levelling" in frame.look
+    assert "shaft lies" not in frame.look
+
+
+def test_camera_may_circle_a_standing_hookah() -> None:
+    frame = _frame(_shot("A tall glass hookah stands on a low table.",
+                         "Camera slowly circles the hookah from left to right, one "
+                         "continuous take."))
+    assert "circles the hookah" in frame.motion
+
+
+def test_bowls_are_never_stacked_or_multiplied() -> None:
+    """2:16 и 2:23 урока 59: «стопка из двенадцати чаш» росла на глазах."""
+    frame = _frame(_shot(
+        "A dark wood tabletop at dusk. On the left: a tall narrow stack of twelve dark "
+        "ceramic bowls, each with a thin layer of dark tobacco levelled to the rim, rising "
+        "high in frame. Three assembled hookahs sit in a short row, warm light.",
+        "Slow tilt up to reveal the full height of the twelve-bowl stack, one continuous "
+        "take."))
+    assert "stack" not in frame.look and "twelve" not in frame.look
+    assert "Three assembled hookahs" not in frame.look
+    assert "stack" not in frame.motion
 
 
 def test_hall_refs_have_no_people() -> None:
@@ -164,7 +245,6 @@ def test_lounge_word_alone_does_not_add_a_hookah() -> None:
 def test_warm_light_only_and_no_green_on_the_face() -> None:
     """Зелёные блики на лице мастера в уроке 58 приходили со снимка бара."""
     assert "warm amber lamps" in story._EMPTY_ROOM
-    assert "green" in _NEGATIVE
     names = [p.name for p in story.LOCATION_DIR.glob("*.jpg")]
     assert "lounge_2.jpg" not in names
 
@@ -221,3 +301,14 @@ def test_final_cut_mutes_green_and_blue_spill(monkeypatch, tmp_path) -> None:
     asyncio.run(story._assemble([tmp_path / "a.mp4"], tmp_path / "v.wav", 10.0, tmp_path))
     filters = [a[a.index("-vf") + 1] for a in calls if "-vf" in a]
     assert any("huesaturation=colors=g+c+b" in f for f in filters)
+
+
+def test_motion_does_not_bring_back_extra_bowls() -> None:
+    frame = _frame(_shot(
+        "A dark wood table in the lounge at evening. In the foreground, a dark ceramic bowl "
+        "with a gold stem. Behind it, three more identical dark ceramic bowls arranged in a "
+        "loose triangle.",
+        "Camera racks focus slowly from the front bowl to the back bowls, warm light "
+        "glinting off the gold stems, one continuous take."))
+    assert "bowls" not in frame.look.split(" Any hookah bowl")[0]
+    assert "back bowls" not in frame.motion
