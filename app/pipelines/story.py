@@ -358,8 +358,10 @@ def _frame(shot: Shot) -> Frame:
     if not person:
         # Мастера вычеркнули вместе с кальяном в руках, а «он идёт» осталось:
         # кадр без человека, и видео-модель дорисует чужое лицо (урок 59, план 19).
+        # «Его руки поправляют чашу» без самого мастера — тоже его след (задача 62,
+        # план 0): рука без человека у чаши в пустом зале. Руки без «его» остаются.
         alone = [s for s in re.split(r"(?<=[.;])\s+", look.strip())
-                 if not (_PRONOUN.search(s) and not _HAND.search(s))]
+                 if not _PRONOUN.search(s)]
         still_moving = _drop_sentences(motion, re.compile(
             r"\b(man|men|master|he|his|him|person|guy)\b", re.IGNORECASE))
         if len(alone) != len(re.split(r"(?<=[.;])\s+", look.strip())) or still_moving != motion:

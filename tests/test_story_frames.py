@@ -312,3 +312,20 @@ def test_motion_does_not_bring_back_extra_bowls() -> None:
         "glinting off the gold stems, one continuous take."))
     assert "bowls" not in frame.look.split(" Any hookah bowl")[0]
     assert "back bowls" not in frame.motion
+
+
+def test_his_hands_leave_with_the_man() -> None:
+    """План 0 задачи 62: мастера с кальяном вычеркнули, а «his hands carefully position
+    the bowl» осталось — в пустом зале висели бы чьи-то руки."""
+    frame = _frame(_shot(
+        "A premium dark hookah lounge at evening. The lounge's hookah master, a young man "
+        "in a plain black shirt, adjusts the dark ceramic bowl on top of a fully assembled "
+        "tall hookah. His hands carefully position the bowl, checking its fit."))
+    assert not frame.person
+    assert "hands carefully position" not in frame.look
+
+
+def test_lone_hand_without_the_man_stays() -> None:
+    frame = _frame(_shot("A close view: a hand places a SMALL GLASS jar on the bar.",
+                         product=True))
+    assert "a hand places" in frame.look
