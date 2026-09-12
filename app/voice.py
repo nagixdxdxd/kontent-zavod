@@ -17,7 +17,7 @@ from loguru import logger
 
 from app import stress_context, voice_qc
 from app.integrations import elevenlabs, whisperx
-from app.voice_text import for_speech
+from app.voice_text import for_speech, hold_vowels
 
 
 # Приведение громкости к вещательной норме. Разные голоса ElevenLabs звучат с
@@ -39,6 +39,7 @@ async def speak(text: str, voice_id: str, *, speaker: str | None = None,
     prepared = for_speech(text)
     # Омографы и слова, которых нет в словаре, — по смыслу фразы (11.09).
     prepared = await stress_context.fill(prepared)
+    prepared = hold_vowels(prepared)
     if prepared != text:
         logger.info("voice: текст подготовлен к озвучке ({} → {} знаков)",
                     len(text), len(prepared))
