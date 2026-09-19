@@ -350,7 +350,10 @@ class Settings(BaseSettings):
     # живёт только в аккаунте ElevenLabs, поэтому озвучка идёт напрямую.
     # 25.08: клонирован из ролика заказчика Wotx_1.1 «Награды и ключевые
     # клиенты» (был Artem 0BcDz9UPwL3MpsnTeUlO — остался в аккаунте ElevenLabs).
-    story_voice_id: str = "SjKr3rck4IUb2jrMQdC8"
+    # 19.09: SjKr3rck4IUb2jrMQdC8 отброшен как «грубый»; закреплён WTO-Anton
+    # (TpZlRcB7rTBboAYWa2DC) — calm, friendly, cozy, soft warm. Тестировался на
+    # eleven_turbo_v2_5 + seed=42 + stability=0.5.
+    story_voice_id: str = "TpZlRcB7rTBboAYWa2DC"
     # Kling берёт 5 или 10 секунд; 10 — потолок одного плана.
     story_shot_max_sec: float = 10.0
     story_shot_min_sec: float = 2.5
