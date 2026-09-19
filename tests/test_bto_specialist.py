@@ -43,26 +43,26 @@ def test_apply_returns_none_when_no_bto_in_text():
 # ---------------------------------------------------------------------------
 
 def test_attempt_1_uses_first_variant():
-    """attempt=1 → первый вариант в каталоге (кавычки)."""
+    """attempt=1 → первый вариант (20.09: Вэ-Тэ-О — подтверждённый заказчиком)."""
     result = apply_bto_specialist("Среди них В Т О бренд", 1)
     assert result is not None
-    assert '"В" "Т" "О"' in result.new_text
+    assert "Вэ-Тэ-О" in result.new_text
     assert "В Т О" not in result.new_text
 
 
 def test_attempt_2_uses_second_variant():
-    """attempt=2 → второй вариант (ёлочки)."""
+    """attempt=2 → второй вариант (Вэ Тэ О — имена через пробел)."""
     result = apply_bto_specialist("Среди них В Т О бренд", 2)
     assert result is not None
-    assert '«В» «Т» «О»' in result.new_text
+    assert "Вэ Тэ О" in result.new_text
 
 
 def test_attempt_3_uses_audio_break():
-    """attempt=3 → audio tag пауза 0.5с."""
+    """attempt=3 → третий вариант (Вэ́ Тэ́ О́ — имена с ударением U+0301)."""
     result = apply_bto_specialist("Среди них В Т О бренд", 3)
     assert result is not None
-    assert "<break" in result.new_text
-    assert "0.5s" in result.new_text
+    # В U+0301 (combining acute accent) содержится в строке
+    assert "\u0301" in result.new_text
 
 
 def test_attempt_uses_different_variant_each_time():
