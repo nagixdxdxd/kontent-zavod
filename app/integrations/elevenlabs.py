@@ -36,7 +36,11 @@ _VOICE_SETTINGS: dict[str, dict[str, float]] = {
     "ambassador": {"stability": 0.78, "style": 0.15, "similarity_boost": 0.8, "use_speaker_boost": True},
     "trainer":    {"stability": 0.6,  "style": 0.25, "similarity_boost": 0.75, "use_speaker_boost": True},
     "partner":    {"stability": 0.55, "style": 0.3,  "similarity_boost": 0.75, "use_speaker_boost": True},
-    "narrator":   {"stability": 0.65, "style": 0.2,  "similarity_boost": 0.75, "use_speaker_boost": True},
+    # 20.09: для WTO-Anton (TpZlRcB7rTBboAYWa2DC) подняли до спокойного
+    # профиля — stability=0.85, style=0.0 (sett_3.mp3 одобрен заказчиком
+    # 20.09 после сравнения 4 вариантов). similarity_boost 0.80 держит
+    # узнаваемость тембра при максимальной ровности подачи.
+    "narrator":   {"stability": 0.85, "style": 0.0,  "similarity_boost": 0.80, "use_speaker_boost": True},
 }
 _DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
 
