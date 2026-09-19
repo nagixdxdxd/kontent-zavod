@@ -48,12 +48,37 @@ class Settings(BaseSettings):
     scriptwriter_model: str = "anthropic/claude-sonnet-4.5"
 
     elevenlabs_api_key: str = ""
+
+    # Yandex SpeechKit — резервный/основной синтез русской речи. ElevenLabs
+    # multilingual_v2 ломает ударения и искажает числа («полторы тысячи»,
+    # «тридцать одну тысячу»), а Yandex даёт лучшую русскую фонетику.
+    # Если задан ключ + folder_id — синтез идёт через SpeechKit; иначе fallback
+    # на ElevenLabs (старое поведение). Голос — дефолт «filipp» (мужской,
+    # дикторский), если не переопределён.
+    yandex_speechkit_api_key: str = ""
+    yandex_speechkit_folder_id: str = ""
+    yandex_speechkit_voice: str = "filipp"
     # Расстановка ударений (U+0301) в тексте перед синтезом — app/stress.py.
     # Заказчик 20.08: «нужно поработать с ударениями». Флаг — аварийный
     # выключатель, если метки вдруг начнут мешать голосу, а не помогать.
     voice_stress_marks: bool = True
     # Омографы и незнакомые слова размечает языковая модель по смыслу фразы.
     voice_stress_context: bool = True
+
+    # AI-аудит озвучки: GPT слушает синтез и ищет брак (ударения, разрывы,
+    # числа). Заказчик 17.09: «давай связку GPT как основной и GigaAM как
+    # помощник для сложных слов». Отключить, если съедает бюджет или тормозит
+    # сборку: voice_check_enabled=False → старая проверка через voice_qc.
+    voice_check_enabled: bool = True
+    # Модель аудитора. openai/gpt-audio принимает audio и возвращает текст —
+    # ровно то, что нужно для аудита ударений/разрывов/чисел.
+    voice_check_model: str = "openai/gpt-audio"
+    # GigaAM — локальный ASR (Сбер), лучший для русской фонетики. Помогает
+    # там, где WhisperX ошибается: «полторы тысячи» → «палторы тысячи» и т.п.
+    # Если установлен (`pip install gigaam`) — включается автоматически.
+    voice_check_gigam: bool = False  # auto-detect при первом импорте
+    # Сколько попыток синтеза делать после плохого аудита, прежде чем сдаться.
+    voice_check_max_attempts: int = 5
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
