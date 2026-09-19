@@ -8,11 +8,12 @@
 `app/voice_text.py`. Синтез недетерминирован: тот же текст со второй попытки
 обычно звучит без сбоя, поэтому дубль просто переснимается.
 
-С 17.09 добавлен второй слой проверки — `app/voice_check/`: GPT через OpenRouter
-реально СЛУШАЕТ mp3 и ищет брак, который текстовая проверка пропускает:
-неправильные ударения («полторы тысячи» → лишний слог), разрывы длинных слов,
-числа-паразиты, обрезки бренда «В Т О». Если включён — расширяет число попыток
-до `voice_check_max_attempts` (по умолчанию 5).
+С 19.09 добавлен второй слой проверки — `app/voice_check/`: Gemini через
+OpenRouter реально СЛЫШИТ mp3 и ищет брак, который текстовая проверка
+пропускает: неправильные ударения («полторы тысячи» → лишний слог),
+разрывы длинных слов, числа-паразиты, обрезки бренда «В Т О». Если
+включён — расширяет число попыток до `voice_check_max_attempts` (по
+умолчанию 5).
 """
 from __future__ import annotations
 
@@ -23,28 +24,12 @@ from loguru import logger
 
 from app import stress_context, voice_check, voice_qc
 from app.config import settings
-from app.integrations import elevenlabs, whisperx, yandex_speechkit
+from app.integrations import elevenlabs, whisperx
 from app.voice_text import for_speech, hold_vowels
 
 
-def _engine() -> str:
-    """Какой TTS использовать. Yandex, если задан ключ — иначе ElevenLabs.
-
-    Yandex SpeechKit даёт лучшую русскую фонетику, ElevenLabs ломает ударения
-    в числах и омографах. Если заказчик жалуется на «неправильные ударения» —
-    переключиться на Yandex, заполнив ключи в .env.
-    """
-    if settings.yandex_speechkit_api_key and settings.yandex_speechkit_folder_id:
-        return "yandex"
-    return "elevenlabs"
-
-
 async def _synthesize(prepared: str, voice_id: str, speaker: str | None) -> bytes:
-    """Синтез через активный движок. Возвращает mp3 bytes."""
-    if _engine() == "yandex":
-        # Для Yandex ElevenLabs voice_id невалиден (UIaC9QMb6UP5hfzy6uOD —
-        # это ID ElevenLabs). Передаём voice_id=None — модуль берёт дефолт из .env.
-        return await yandex_speechkit.synthesize(prepared, None, speaker=speaker)
+    """Синтез через ElevenLabs. Возвращает mp3 bytes."""
     return await elevenlabs.synthesize(prepared, voice_id, speaker=speaker)
 
 

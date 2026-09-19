@@ -143,7 +143,9 @@ async def run_twoshot_pipeline(task_id: int) -> None:
                 logger.warning("twoshot_pipeline: no voice for {!r}, skipping scene {}",
                                sp.speaker, sp.idx)
                 continue
-            mp3 = await elevenlabs.synthesize(sp.speech, voice_id, speaker=sp.speaker)
+            mp3 = await elevenlabs.synthesize(
+                sp.speech, voice_id, speaker=sp.speaker,
+            )
             turns.append((side, _mp3_to_wav(mp3)))
 
         if not turns:

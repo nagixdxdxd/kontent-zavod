@@ -49,15 +49,6 @@ class Settings(BaseSettings):
 
     elevenlabs_api_key: str = ""
 
-    # Yandex SpeechKit — резервный/основной синтез русской речи. ElevenLabs
-    # multilingual_v2 ломает ударения и искажает числа («полторы тысячи»,
-    # «тридцать одну тысячу»), а Yandex даёт лучшую русскую фонетику.
-    # Если задан ключ + folder_id — синтез идёт через SpeechKit; иначе fallback
-    # на ElevenLabs (старое поведение). Голос — дефолт «filipp» (мужской,
-    # дикторский), если не переопределён.
-    yandex_speechkit_api_key: str = ""
-    yandex_speechkit_folder_id: str = ""
-    yandex_speechkit_voice: str = "filipp"
     # Расстановка ударений (U+0301) в тексте перед синтезом — app/stress.py.
     # Заказчик 20.08: «нужно поработать с ударениями». Флаг — аварийный
     # выключатель, если метки вдруг начнут мешать голосу, а не помогать.
@@ -70,12 +61,13 @@ class Settings(BaseSettings):
     # помощник для сложных слов». Отключить, если съедает бюджет или тормозит
     # сборку: voice_check_enabled=False → старая проверка через voice_qc.
     voice_check_enabled: bool = True
-    # Модель аудитора. OpenAI gpt-audio/gpt-audio-mini через OpenRouter
-    # возвращают «пришлите аудио», хотя audio_tokens в usage растут — прокси
-    # не пробрасывает вложение. Gemini 2.5 Flash работает: принимает WAV,
-    # возвращает JSON с issues, стоит $0.003 за фразу 5 сек. Для более
-    # тонкого аудита (gemini-2.5-pro) — медленнее и в 3 раза дороже.
-    voice_check_model: str = "google/gemini-2.5-flash"
+    # Модель аудитора. openai/gpt-audio через OpenRouter не делает inference
+    # по audio (audio_tokens растут, но ответ «начинаю анализ» без анализа).
+    # Бенчмарк 19.09 на 6 моделях Gemini через OpenRouter — лучшая:
+    # google/gemini-3.1-flash-lite (3 сек, $0.0004 за фразу, нашла баги в
+    # тесте). 2.5-flash-lite ещё дешевле ($0.0001) но пропускает проблемы.
+    # 2.5-pro/3.1-pro-preview — слишком медленные (12+ сек) для пайплайна.
+    voice_check_model: str = "google/gemini-3.1-flash-lite"
     # GigaAM — локальный ASR (Сбер), лучший для русской фонетики. Помогает
     # там, где WhisperX ошибается: «полторы тысячи» → «палторы тысячи» и т.п.
     # Если установлен (`pip install gigaam`) — включается автоматически.

@@ -103,9 +103,10 @@ async def _speak_all(
         for idx, line in enumerate(lines):
             mp3 = work / f"voice{idx:02d}.mp3"
             if not mp3.exists():
-                mp3.write_bytes(await elevenlabs.synthesize(
-                    line, voice_id, speaker=settings.talkinghead_speaker
-                ))
+                audio = await elevenlabs.synthesize(
+                    line, voice_id, speaker=settings.talkinghead_speaker,
+                )
+                mp3.write_bytes(audio)
             total = (await ffmpeg.probe(mp3)).duration_sec
             durations[idx] = total
             key = f"tasks/{task_id}/voice_{idx}.mp3"

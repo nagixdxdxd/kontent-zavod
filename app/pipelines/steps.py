@@ -14,6 +14,7 @@ from app.agents.qc import qc_check
 from app.agents.scriptwriter import write_script
 from app.agents.storyboard import ScenePlan, make_storyboard
 from app.config import settings
+from app import scenario_lint, storyboard_lint
 from app.db.models import Asset, AssetKind, Scene, SceneStatus, Task, TaskStatus
 from app.db.session import get_session
 from app.integrations import elevenlabs, fal, heygen, higgsfield, kling, remotion, whisper
@@ -65,6 +66,28 @@ async def step_write_script(task: Task, transcript: str | None) -> str:
 
 async def step_storyboard(task: Task, script: str) -> list[ScenePlan]:
     scenes = await make_storyboard(script)
+    # Линтер раскадровки: блокируем структурные нарушения ДО записи в БД и
+    # генерации кадров. Это правила 6–9 промпта illustrator в виде кода
+    # (крупный план лица, дублирование цифр, location↔speaker, длина сцен).
+    scene_dicts = [sp.model_dump() for sp in scenes]
+    sb_report = storyboard_lint.lint(scene_dicts)
+    if not sb_report.ok:
+        issue_summary = "; ".join(
+            f"{i.code}@{i.scene_idx}:{i.message}" for i in sb_report.errors[:5]
+        )
+        logger.warning(
+            "step_storyboard: task_id={} blocked by storyboard_lint: {}",
+            task.id, issue_summary,
+        )
+        # Возвращаем пустой список — последующие шаги (озвучка, кадры) не
+        # получат сцен для работы. Скрипт останется в очереди на переделку.
+        return []
+    if sb_report.warnings:
+        logger.info(
+            "step_storyboard: task_id={} warnings: {}",
+            task.id,
+            "; ".join(f"{i.code}@{i.scene_idx}" for i in sb_report.warnings[:5]),
+        )
     async with get_session() as session:
         for sp in scenes:
             scene = Scene(task_id=task.id, idx=sp.idx, plan_json=sp.model_dump(), status=SceneStatus.pending)
@@ -187,6 +210,23 @@ async def step_generate_voice(task: Task, scenes: list[ScenePlan]) -> dict[int, 
     async def _one(sp: ScenePlan) -> tuple[int, str | None]:
         if not sp.speech:
             return sp.idx, None
+        # Линтер сценария: блокируем синтез при ошибках (аббревиатуры, тире,
+        # кавычки, латиница, мат. символы, многоточие). Предупреждения не
+        # мешают — синтез их потерпит, но в логе видно.
+        scenario_report = scenario_lint.lint(sp.speech)
+        if not scenario_report.ok:
+            logger.warning(
+                "step_generate_voice: scene {} blocked by scenario_lint: {}",
+                sp.idx,
+                "; ".join(f"{i.code} {i.bad}" for i in scenario_report.errors),
+            )
+            return sp.idx, None
+        if scenario_report.warnings:
+            logger.info(
+                "step_generate_voice: scene {} warnings: {}",
+                sp.idx,
+                "; ".join(f"{i.code} {i.bad}" for i in scenario_report.warnings),
+            )
         voice_id = settings.voice_for(sp.speaker)
         if not voice_id:
             logger.warning(
@@ -196,7 +236,9 @@ async def step_generate_voice(task: Task, scenes: list[ScenePlan]) -> dict[int, 
             return sp.idx, None
         async with sem:
             try:
-                audio = await elevenlabs.synthesize(sp.speech, voice_id, speaker=sp.speaker)
+                audio = await elevenlabs.synthesize(
+                    sp.speech, voice_id, speaker=sp.speaker,
+                )
             except Exception as exc:
                 logger.warning(
                     "step_generate_voice: scene {} failed: {}", sp.idx, exc,
