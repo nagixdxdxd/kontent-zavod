@@ -38,8 +38,13 @@ from app.voice_text import for_speech, hold_vowels
 
 
 async def _synthesize(prepared: str, voice_id: str, speaker: str | None) -> bytes:
-    """Синтез через ElevenLabs. Возвращает mp3 bytes."""
-    return await elevenlabs.synthesize(prepared, voice_id, speaker=speaker)
+    """Синтез через ElevenLabs. Возвращает mp3 bytes.
+
+    `seed` фиксирует тембр между дублями — без него ElevenLabs v3 дрейфует
+    даже при stability=1.0. Используем 42 как базу — для каждого voice_id
+    можно подобрать своё значение через voice_seed_override.
+    """
+    return await elevenlabs.synthesize(prepared, voice_id, speaker=speaker, seed=42)
 
 
 # Приведение громкости к вещательной норме. Разные голоса ElevenLabs звучат с
