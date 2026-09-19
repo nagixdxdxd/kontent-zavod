@@ -31,6 +31,7 @@ from loguru import logger
 from app import stress_context, voice_check, voice_qc
 from app.config import settings
 from app.integrations import elevenlabs, whisperx
+from app.voice_check import bto_specialist
 from app.voice_check import fixer as voice_fixer
 from app.voice_check.issues import Issue
 from app.voice_text import for_speech, hold_vowels
@@ -123,6 +124,20 @@ async def speak(text: str, voice_id: str, *, speaker: str | None = None,
         # Auto-fix: если есть Gemini-issues и ещё не все правила испробованы,
         # пробуем править текст и переснимать.
         if ai_issues and settings.voice_check_enabled:
+            # Сначала специалист по В Т О — на каждой попытке новый вариант.
+            # Smoke-тест 19.09 показал что общий _rule_bto застревает в
+            # замкнутом круге; специалист перебирает 14 вариантов по очереди.
+            bto_result = bto_specialist.apply_bto_specialist(current_text, take)
+            if bto_result is not None:
+                applied_rules.add(bto_result.rule)
+                logger.info(
+                    "voice: В Т О specialist на дубле {} ({})",
+                    take, bto_result.variant,
+                )
+                current_text = bto_result.new_text
+                continue  # сразу следующая попытка с новым текстом
+
+            # Затем общий fixer для остальных правил (stress, number, etc).
             new_text, fixes = voice_fixer.apply_fixes(current_text, ai_issues)
             new_rules = {f.rule for f in fixes if f.rule not in applied_rules}
             if new_text != current_text and new_rules:
