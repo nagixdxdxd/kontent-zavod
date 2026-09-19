@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from app.voice_check.fixer import (
     FixApplied, _rule_bto, _rule_break_hyphen, _rule_strip_stress_mark,
-    _rule_stress_add_accent, _rule_number_retry, apply_fixes,
+    _rule_stress_add_accent, _rule_number_retry, _rule_wrong_word_morphology,
+    apply_fixes,
 )
 from app.voice_check.issues import Issue
 
@@ -336,3 +337,78 @@ def test_apply_fixes_stress_adds_when_no_mark():
     # Может сработать strip (no-op) или add_accent — главное что хотя бы одно
     rules = {f.rule for f in fixes}
     assert rules & {"strip_accent", "stress_add_accent"} or rules == set()
+
+
+# ---------------------------------------------------------------------------
+# _rule_wrong_word_morphology: согласование через pymorphy3
+# ---------------------------------------------------------------------------
+
+def test_morphology_replaces_first_feminine_to_masculine():
+    """«первой» (fem gen) → «первый» (masc nom) — Gemini слышит masculine."""
+    issue = Issue(kind="wrong_word", word="первой", heard="первый")
+    new, fix = _rule_wrong_word_morphology(
+        "Когда заходишь в лавку, первой в глаза бросается", issue,
+    )
+    assert fix is not None
+    assert fix.rule == "wrong_word_morphology"
+    assert "первый" in new
+    assert "первой" not in new
+
+
+def test_morphology_replaces_premium_with_short_form():
+    """«премиального» (gen) → «премиальный» (nom) — та же лемма."""
+    issue = Issue(kind="wrong_word", word="премиального", heard="премиальный")
+    new, fix = _rule_wrong_word_morphology("бренд премиального класса", issue)
+    assert fix is not None
+    assert "премиальный класс" in new
+
+
+def test_morphology_skips_when_heard_empty():
+    issue = Issue(kind="wrong_word", word="первой", heard="")
+    new, fix = _rule_wrong_word_morphology("Когда первой в глаза", issue)
+    assert fix is None
+
+
+def test_morphology_skips_when_word_equals_heard():
+    issue = Issue(kind="wrong_word", word="кальян", heard="кальян")
+    new, fix = _rule_wrong_word_morphology("это кальян", issue)
+    assert fix is None
+
+
+def test_morphology_skips_when_lemmas_differ():
+    """«кальян» → «кальянная» — разные леммы, не правим (это другое слово)."""
+    issue = Issue(kind="wrong_word", word="кальян", heard="кальянная")
+    new, fix = _rule_wrong_word_morphology("это кальян", issue)
+    assert fix is None
+
+
+def test_morphology_skips_when_word_not_in_text():
+    issue = Issue(kind="wrong_word", word="отсутствующего", heard="отсутствующий")
+    new, fix = _rule_wrong_word_morphology("Совсем другая фраза", issue)
+    assert fix is None
+
+
+def test_apply_fixes_uses_morphology_when_bto_no_match():
+    """Если в wrong_word не В Т О, должно сработать morphology (или не сработать,
+    если леммы разные). Главное — bto не пытается примениться."""
+    text = "Когда первой в глаза бросается полка"
+    issues = [Issue(kind="wrong_word", word="первой", heard="первый")]
+    new, fixes = apply_fixes(text, issues)
+    assert any(f.rule == "wrong_word_morphology" for f in fixes)
+    assert not any("bto" in f.rule for f in fixes)
+
+
+def test_apply_fixes_priority_bto_then_morphology():
+    """Если есть и В Т О и согласование — сначала В Т О, потом согласование."""
+    text = "В Т О, и первой в глаза"
+    issues = [
+        Issue(kind="wrong_word", word="В Т О", heard="ВТО"),
+        Issue(kind="wrong_word", word="первой", heard="первый"),
+    ]
+    new, fixes = apply_fixes(text, issues)
+    # bto должно сработать первым
+    rules = [f.rule for f in fixes if f.rule not in ("retry_only",)]
+    assert "bto_spelled" in rules or "bto_spelled_compact" in rules
+    # morphology тоже может сработать на второй issue
+    if len(rules) > 1:
+        assert "wrong_word_morphology" in rules

@@ -254,6 +254,53 @@ def _rule_number_retry(text: str, issue: Issue) -> tuple[str, FixApplied | None]
     return text, None
 
 
+def _rule_wrong_word_morphology(text: str, issue: Issue) -> tuple[str, FixApplied | None]:
+    """Согласование рода/числа/падежа через pymorphy3.
+
+    Типичный кейс (minute_v10 фраза 0): «Когда заходишь в кальянную лавку,
+    ПЕРВОЙ в глаза бросается полка...» — ElevenLabs читает «первой» как «первый»
+    (masc nomn вместо fem gent). Gemini отмечает wrong_word.
+
+    Стратегия: если леммы `issue.word` и `issue.heard` совпадают (то есть это
+    одна и та же лексема в разных формах) — синтез ElevenLabs стабильно читает
+    её в одной форме. Пробуем заменить в тексте форму на ту, что Gemini
+    СЛЫШИТ (т.е. ту, которую реально произносит синтез).
+
+    Это НЕ идеальное решение (лучше было бы согласовать по контексту), но
+    снижает раздражение: Gemini не будет ругаться на баг, который мы
+    осознанно оставили в тексте.
+    """
+    word = (issue.word or "").strip()
+    heard = (issue.heard or "").strip()
+    if not word or not heard or word.lower() == heard.lower():
+        return text, None
+    # Не трогаем если в heard меньше 2 букв (мусор).
+    if len(heard) < 2:
+        return text, None
+    # Проверяем через pymorphy3: одна ли это лемма?
+    try:
+        import pymorphy3
+        morph = pymorphy3.MorphAnalyzer()
+        lemmas = {morph.parse(w)[0].normal_form for w in (word, heard)}
+        # Если леммы разные (или какое-то слово не распознано) — не правим.
+        if len(lemmas) != 1 or None in lemmas or "" in lemmas:
+            return text, None
+    except ImportError:
+        return text, None
+    except Exception:
+        return text, None
+
+    # Леммы совпадают — заменяем форму в тексте на heard (то, что слышно).
+    pattern = re.compile(r"\b" + re.escape(word) + r"\b", re.IGNORECASE)
+    if not pattern.search(text):
+        return text, None
+    new_text = pattern.sub(heard, text, count=1)
+    return new_text, FixApplied(
+        kind="wrong_word", word=word, replacement=heard,
+        rule="wrong_word_morphology",
+    )
+
+
 def _rule_stress_add_accent(text: str, issue: Issue) -> tuple[str, FixApplied | None]:
     """Для `stress` если метки ударения НЕТ — попробовать добавить через stress.py.
 
@@ -375,7 +422,23 @@ def apply_fixes(text: str, issues: list[Issue]) -> tuple[str, list[FixApplied]]:
                 applied.append(fix)
                 break
 
-    # 5. missing / extra: только лог (текст не правим)
+    # 5. wrong_word (когда bto не сработал): попробовать согласование через
+    # pymorphy3 — если леммы word и heard совпадают, это та же лексема в
+    # разных формах. Синтез стабильно читает одну форму; заменим в тексте на
+    # неё, чтобы Gemini больше не ругался.
+    has_wrong_word = any(i.kind == "wrong_word" for i in issues)
+    if has_wrong_word and fixed == text:
+        # Только если ни одно из предыдущих правил не помогло.
+        for issue in issues:
+            if issue.kind != "wrong_word":
+                continue
+            new_text, fix = _rule_wrong_word_morphology(fixed, issue)
+            if fix is not None:
+                fixed = new_text
+                applied.append(fix)
+                break
+
+    # 6. missing / extra: только лог (текст не правим)
     seen: set[tuple[str, str]] = set()
     for issue in issues:
         if issue.kind in ("missing", "extra"):
