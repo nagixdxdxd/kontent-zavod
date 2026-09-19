@@ -132,6 +132,24 @@ def test_parse_report_validates_kind():
     assert {i.kind for i in r.issues} == {"stress", "extra"}
 
 
+def test_parse_report_normalizes_gemini_aliases():
+    """Gemini пишет Removed/Added/Replaced — нормализуем в наш enum."""
+    payload = {
+        "ok": False,
+        "transcript": "привет как дела",
+        "issues": [
+            {"kind": "Removed", "word": "привет", "detail": "пропущено"},
+            {"kind": "Added", "word": "э", "heard": "э", "detail": "лишнее"},
+            {"kind": "Replaced", "word": "дела", "heard": "тела", "detail": "другое"},
+            {"kind": "WrongStress", "word": "шестьсот", "detail": "ударение"},
+        ],
+    }
+    r = _parse_report(payload, model="google/gemini-2.5-flash", audio_seconds=2.0)
+    kinds = {i.kind for i in r.issues}
+    assert kinds == {"missing", "extra", "wrong_word", "stress"}
+    # Все 4 нормализованы, ничего не отброшено.
+
+
 def test_parse_report_handles_invalid_numbers():
     """start/end могут прийти строками или None — не должны крашить."""
     payload = {

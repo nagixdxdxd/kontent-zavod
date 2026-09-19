@@ -7,9 +7,18 @@
 
 Стоимость: $32/1M токенов audio input. На ролик ~90с это ≈ $0.05–0.15 за
 аудит. Дороже, чем старый voice_qc, но дешевле, чем час ручной правки.
+
+Технические нюансы:
+  - OpenAI gpt-audio принимает audio только в формате WAV (PCM 24kHz mono).
+    MP3 формально поддерживается, но на практике провайдер чаще отдаёт 400
+    или игнорирует аудио. Поэтому конвертируем mp3 → wav через ffmpeg.
+  - Нужно явно указать `modalities: ["text", "audio"]` — без этого OpenAI
+    модель не понимает, что ей шлют аудио, и отвечает «пришлите файл».
+  - base64 — ЧИСТЫЙ, без data: URL префикса. Префикс ломает парсинг.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -25,16 +34,75 @@ from app.voice_check.issues import Issue, IssueKind, Report
 from app.voice_check.prompts import SYSTEM, user_message
 
 
-_AUDIO_FORMAT = "mp3"
-_KIND_RE = re.compile(
-    r'"kind"\s*:\s*"(stress|break|missing|extra|number|wrong_word|pace)"'
-)
+_AUDIO_FORMAT = "wav"           # WAV — надёжнее всего для OpenAI audio
+_WAV_SR = 24000                  # 24 kHz — родная частота OpenAI gpt-audio
+# Маппинг kind'ов, которые иногда выдаёт Gemini / другие модели, на наши
+# внутренние. Gemini часто пишет "Removed" вместо "missing" и "Added"
+# вместо "extra" — это правильно по смыслу, но в нашем коде должны быть
+# наши имена, иначе severity() и is_fatal() не сработают.
+_KIND_ALIASES: dict[str, str] = {
+    "removed": "missing",
+    "missing_word": "missing",
+    "added": "extra",
+    "extra_word": "extra",
+    "replaced": "wrong_word",
+    "wrong_stress": "stress",
+    "wrongstress": "stress",
+    "stress_error": "stress",
+    "number_error": "number",
+    "mispronounced": "wrong_word",
+    "mispronunciation": "wrong_word",
+    "replacement": "wrong_word",
+    "repetition": "extra",
+    "pace_warning": "pace",
+    "pace_issue": "pace",
+}
+_VALID_KINDS = {"stress", "break", "missing", "extra",
+                "number", "wrong_word", "pace"}
+
+
+async def _to_wav(audio: bytes) -> bytes:
+    """mp3/aiff/whatever → WAV 24kHz mono PCM через ffmpeg.
+
+    Если на входе уже WAV и частота та — пропускаем конвертацию.
+    Если ffmpeg недоступен — отдаём как есть (провайдер может принять mp3).
+    """
+    # Быстрый путь: если конвертация не нужна и формат уже wav, всё равно
+    # пережимаем через ffmpeg — нужно гарантировать PCM 24kHz mono, иначе
+    # OpenAI ругается.
+    with tempfile.NamedTemporaryFile(suffix=".in", delete=False) as fi:
+        fi.write(audio)
+        src = Path(fi.name)
+    dst = src.with_suffix(".wav")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-i", str(src),
+            "-ar", str(_WAV_SR), "-ac", "1", "-f", "wav", str(dst),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            err = stderr.decode("utf-8", errors="replace")[:200]
+            logger.warning("voice_check: ffmpeg конвертация не удалась: {}", err)
+            return audio  # отдадим как есть — может mp3 прокатит
+        return dst.read_bytes()
+    except FileNotFoundError:
+        logger.warning("voice_check: ffmpeg не найден, шлём исходный формат")
+        return audio
+    finally:
+        src.unlink(missing_ok=True)
+        dst.unlink(missing_ok=True)
 
 
 def _audio_data_url(audio: bytes) -> str:
-    """mp3 → data URL для OpenRouter input_audio."""
-    b64 = base64.b64encode(audio).decode("ascii")
-    return f"data:audio/{_AUDIO_FORMAT};base64,{b64}"
+    """mp3 → base64 строка для OpenRouter input_audio.
+
+    OpenRouter (как и OpenAI Audio API) ждёт ЧИСТЫЙ base64 в поле `data`,
+    без data URL-префикса (`data:audio/mp3;base64,...`). С префиксом провайдер
+    возвращает 400 «invalid base64-encoded value».
+    """
+    return base64.b64encode(audio).decode("ascii")
 
 
 def _parse_report(payload: dict, model: str, audio_seconds: float) -> Report:
@@ -47,8 +115,10 @@ def _parse_report(payload: dict, model: str, audio_seconds: float) -> Report:
         if not isinstance(it, dict):
             continue
         kind = str(it.get("kind", "")).strip().lower()
-        if kind not in {"stress", "break", "missing", "extra",
-                        "number", "wrong_word", "pace"}:
+        # Алиасы для моделей, которые пишут kind по-своему (Gemini: Removed/
+        # Added/Replaced). Нормализуем к нашему enum'у.
+        kind = _KIND_ALIASES.get(kind, kind)
+        if kind not in _VALID_KINDS:
             continue
         try:
             start = float(it.get("start", 0) or 0)
@@ -165,7 +235,11 @@ async def audit(audio: bytes, expected_text: str, *,
 
     model = settings.voice_check_model
     audio_seconds = await _probe_audio_seconds(audio)
-    data_url = _audio_data_url(audio)
+    # OpenAI gpt-audio принимает только WAV PCM 24kHz mono. MP3 формально
+    # поддерживается, но на практике провайдер возвращает 400 или «не вижу
+    # аудио». Конвертим заранее.
+    wav_audio = await _to_wav(audio)
+    data_b64 = _audio_data_url(wav_audio)
 
     # Если GigaAM ещё не звали — зовём. Это второй слой аудита: локальный ASR
     # для русской фонетики, чьи таймкоды помогают GPT точнее локализовать
@@ -179,6 +253,11 @@ async def audit(audio: bytes, expected_text: str, *,
 
     body = {
         "model": model,
+        # Только текст на выходе — нам нужен JSON-отчёт, не аудио в ответ.
+        # Если указать ["text", "audio"], провайдер требует stream: true.
+        # modalities нужен потому, что OpenAI gpt-audio иначе игнорирует
+        # input_audio в content и просит «пришлите файл».
+        "modalities": ["text"],
         "messages": [
             {"role": "system", "content": SYSTEM},
             {
@@ -186,7 +265,7 @@ async def audit(audio: bytes, expected_text: str, *,
                 "content": [
                     {"type": "text", "text": user_message(expected_text, gigaam_transcript)},
                     {"type": "input_audio",
-                     "input_audio": {"data": data_url, "format": _AUDIO_FORMAT}},
+                     "input_audio": {"data": data_b64, "format": _AUDIO_FORMAT}},
                 ],
             },
         ],
