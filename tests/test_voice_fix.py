@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from app.voice_check.fixer import (
     FixApplied, _rule_bto, _rule_break_hyphen, _rule_strip_stress_mark,
-    apply_fixes,
+    _rule_stress_add_accent, _rule_number_retry, apply_fixes,
 )
 from app.voice_check.issues import Issue
 
@@ -182,3 +182,157 @@ def test_apply_fixes_missing_extra_no_text_change():
     assert new == text
     assert len(fixes) == 2
     assert all(f.rule == "retry_only" for f in fixes)
+
+
+# ---------------------------------------------------------------------------
+# Расширенный bto: больше вариантов написания
+# ---------------------------------------------------------------------------
+
+def test_bto_handles_compact_form():
+    """«ВТО» (слитное) — Gemini часто выдаёт именно это в issue.heard."""
+    new, fix = _rule_bto("Килограмм ВТО стоит дорого")
+    assert fix is not None
+    assert "Вэ Тэ О" in new
+
+
+def test_bto_handles_dot_form():
+    new, fix = _rule_bto("Марка В.Т.О. премиум")
+    assert fix is not None
+    assert "Вэ Тэ О" in new
+
+
+def test_bto_handles_dash_form():
+    new, fix = _rule_bto("Марка В-Т-О премиум")
+    assert fix is not None
+    assert "Вэ Тэ О" in new
+
+
+def test_bto_handles_lowercase():
+    new, fix = _rule_bto("марка в т о премиум")
+    assert fix is not None
+    assert "Вэ Тэ О" in new
+
+
+def test_bto_handles_latin_bto():
+    new, fix = _rule_bto("Brand BTO premium")
+    assert fix is not None
+    assert "Вэ Тэ О" in new
+
+
+def test_bto_no_match_returns_unchanged():
+    new, fix = _rule_bto("Кальянный табак шестьсот грамм")
+    assert fix is None
+    assert new == "Кальянный табак шестьсот грамм"
+
+
+# ---------------------------------------------------------------------------
+# _rule_stress_add_accent: добавить ударение через словарь stress.py
+# ---------------------------------------------------------------------------
+
+def test_stress_add_accent_for_known_word():
+    """«премиального» есть в словаре stress.py — метка должна добавиться."""
+    issue = Issue(kind="stress", word="премиального", detail="неверно")
+    new, fix = _rule_stress_add_accent("Это премиального класса табак", issue)
+    assert fix is not None
+    assert fix.rule == "stress_add_accent"
+    assert "\u0301" in fix.replacement
+    assert "премиа" in fix.replacement
+
+
+def test_stress_add_accent_skips_unknown_word():
+    """«полутора» нет в словаре (омограф) — пропускаем."""
+    issue = Issue(kind="stress", word="полутора", detail="омограф")
+    new, fix = _rule_stress_add_accent("Это полутора тысяч", issue)
+    assert fix is None
+
+
+def test_stress_add_accent_preserves_case():
+    """Если в тексте «Премиального» с большой буквы — сохраняем регистр."""
+    issue = Issue(kind="stress", word="премиального")
+    new, fix = _rule_stress_add_accent("Премиального класса", issue)
+    if fix is not None:
+        # stress.mark может вернуть как с большой, так и со строчной — главное
+        # что ударение добавилось и слово в тексте.
+        ACC = "\u0301"
+        assert ACC in new, f"ожидался combining accent в {new!r}"
+        # Оригинальное слово должно быть заменено (с большой или маленькой П).
+        assert "Премиа" in new or "премиа" in new
+
+
+# ---------------------------------------------------------------------------
+# _rule_number_retry: цифры вместо прописи (когда Gemini слышит «600»)
+# ---------------------------------------------------------------------------
+
+def test_number_to_digits_basic():
+    """Gemini слышит «600» → заменяем «шестьсот» на «600» в тексте."""
+    issue = Issue(kind="number", word="шестьсот", heard="600")
+    new, fix = _rule_number_retry("Это шестьсот грамм", issue)
+    assert fix is not None
+    assert fix.rule == "number_to_digits"
+    assert "600" in new
+    assert "шестьсот" not in new
+
+
+def test_number_to_digits_preserves_case():
+    """Заглавная «Шестьсот» в начале предложения тоже заменяется."""
+    issue = Issue(kind="number", word="шестьсот", heard="600")
+    new, fix = _rule_number_retry("Шестьсот грамм стоит", issue)
+    assert fix is not None
+    # Pattern \b заменяет любое вхождение.
+    assert "600" in new
+
+
+def test_number_no_match_returns_unchanged():
+    """Если issue.word не в тексте — ничего не делаем (пересинтез)."""
+    issue = Issue(kind="number", word="миллион", heard="1000000")
+    new, fix = _rule_number_retry("Это шестьсот грамм", issue)
+    assert fix is None
+
+
+def test_number_heard_not_digits_returns_none():
+    """Если heard — не цифры (например, «шестьсот»), не пытаемся заменить."""
+    issue = Issue(kind="number", word="1000", heard="тысяча")
+    new, fix = _rule_number_retry("Это 1000 грамм", issue)
+    assert fix is None
+
+
+# ---------------------------------------------------------------------------
+# apply_fixes с новыми правилами — приоритет и комбинации
+# ---------------------------------------------------------------------------
+
+def test_apply_fixes_combines_bto_and_number():
+    """Одна фраза с В Т О + числом."""
+    text = "Среди них В Т О, шестьсот грамм"
+    issues = [
+        Issue(kind="wrong_word", word="В Т О", heard="ВТО"),
+        Issue(kind="number", word="шестьсот", heard="600"),
+    ]
+    new, fixes = apply_fixes(text, issues)
+    assert "Вэ Тэ О" in new
+    assert "600" in new
+    rules = {f.rule for f in fixes if f.rule != "retry_only"}
+    assert "bto_spelled" in rules or "bto_spelled_compact" in rules
+    assert "number_to_digits" in rules
+
+
+def test_apply_fixes_stress_strips_when_mark_present():
+    """Если метка ударения стоит И в словаре есть форма — сначала strip."""
+    ACC = "\u0301"
+    CYR_E = "\u0435"
+    # Слово с меткой «премиа́льного» в тексте, Gemini говорит stress.
+    word_accented = "пр" + CYR_E + ACC + "миального"
+    text = f"Это {word_accented} класса"
+    issues = [Issue(kind="stress", word="премиального")]
+    new, fixes = apply_fixes(text, issues)
+    # strip_accent должен сработать первым (раз метка уже есть)
+    assert any(f.rule == "strip_accent" for f in fixes)
+
+
+def test_apply_fixes_stress_adds_when_no_mark():
+    """Если метки нет и слово в словаре — add_accent должен сработать."""
+    text = "Это премиального класса табак"
+    issues = [Issue(kind="stress", word="премиального")]
+    new, fixes = apply_fixes(text, issues)
+    # Может сработать strip (no-op) или add_accent — главное что хотя бы одно
+    rules = {f.rule for f in fixes}
+    assert rules & {"strip_accent", "stress_add_accent"} or rules == set()

@@ -101,19 +101,52 @@ def _replace_word_ci(text: str, target: str, replacement: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _rule_bto(text: str) -> tuple[str, FixApplied | None]:
-    """«В Т О» (раздельное) → «Вэ Тэ О» (имена букв через дефис).
+    """«В Т О» (любой вариант написания) → «Вэ Тэ О» (имена букв).
 
     Gemini нашёл это wrong_word в фразах 1/5/7 minute_v10. ElevenLabs v3
-    читает «В Т О» слитно как «ВТО», а «Вэ-Тэ-О» произносит по буквам —
+    читает «В Т О» слитно как «ВТО», а «Вэ Тэ О» произносит по буквам —
     потому что «э» явно указывает на имя буквы.
+
+    Покрываемые варианты: «В Т О», «ВТО», «В.Т.О», «В-Т-О», «ВэТэО» и т.п.
+    Любой case: «в т о», «В т о», «В. т. о» тоже.
     """
-    for variant in ("В Т О", "В Т  О", "ВТО", "В.Т.О", "В. Т. О"):
+    # Сначала пробуем самый распространённый вариант «В Т О» (раздельное).
+    bto_variants = [
+        "В Т О", "В Т  О", "В   Т   О",
+        "ВТО",
+        "В.Т.О", "В. Т. О", "В.Т. О", "В. Т.О",
+        "В-Т-О", "В-Т О", "В Т-О",
+        # латиница в кириллическом тексте — тоже бывает
+        "BTO", "B.T.O", "B T O",
+        # уже «произнесённые» варианты — без шансов, но пусть будут
+        "ВэТэО", "Вэ-Тэ-О", "Вэ Тэ О",
+        # lowercase
+        "в т о", "вто", "в.т.о", "в-т-о", "вэтэо", "вэ тэ о",
+    ]
+    for variant in bto_variants:
         if variant in text:
-            new_text = text.replace(variant, "Вэ Тэ О", 1)
+            replacement = "Вэ Тэ О"
+            # Сохраняем регистр всего текста (если текст в lowercase — тоже)
+            if variant.islower():
+                replacement = "Вэ Тэ О"  # имена букв всегда с большой
+            new_text = text.replace(variant, replacement, 1)
             return new_text, FixApplied(
-                kind="wrong_word", word=variant, replacement="Вэ Тэ О",
+                kind="wrong_word", word=variant, replacement=replacement,
                 rule="bto_spelled",
             )
+
+    # Слово в разных падежах — ElevenLabs v3 мог прочитать слитно даже когда
+    # слово «В Т О» в родительном («о В Т О», «для В Т О»). Просто заменяем
+    # любое вхождение «ВТО» (слитное) — это самый частый случай.
+    # Ищем regex: ВТО как отдельное слово (с границами слова).
+    pattern = re.compile(r"\bВТО\b")
+    if pattern.search(text):
+        new_text = pattern.sub("Вэ Тэ О", text, count=1)
+        return new_text, FixApplied(
+            kind="wrong_word", word="ВТО", replacement="Вэ Тэ О",
+            rule="bto_spelled_compact",
+        )
+
     return text, None
 
 
@@ -184,13 +217,76 @@ def _rule_break_hyphen(text: str, issue: Issue) -> tuple[str, FixApplied | None]
 
 
 def _rule_number_retry(text: str, issue: Issue) -> tuple[str, FixApplied | None]:
-    """«number» — число прозвучало цифрами. Безопасный фикс: ничего не меняем,
-    только логируем. Недетерминированный синтез часто решает сам.
+    """«number» — Gemini говорит, что число прозвучало неправильно.
 
-    Здесь оставлен хук для будущих правил (например, замена цифр на пропись
-    или наоборот). Сейчас не правим — слишком рискованно.
+    Стратегии (по убыванию безопасности):
+      1. Если issue.heard содержит ТОЛЬКО цифры (Gemini слышит «600»
+         вместо «шестьсот») — заменяем в тексте прописную форму на цифры.
+         ElevenLabs в этом случае обычно произносит цифры как «шестьсот»
+         (мультиязычный словарь распознаёт распространённые числа).
+      2. Если issue.heard содержит прописную форму (Gemini слышит «шестьсот»
+         вместо «тысяча шестьсот») — пробуем записать число цифрами через
+         num2words-обратное преобразование (если можно распознать).
+
+    Сейчас делаем ТОЛЬКО стратегию 1 (цифры вместо прописи). Стратегия 2
+    требует понимания «какое число имелось в виду» — это слишком рискованно.
     """
+    heard = (issue.heard or "").strip()
+    # Стратегия 1: Gemini слышит цифры → заменим прописную форму на цифры.
+    if heard and heard.isdigit():
+        # Ищем прописную форму числа в тексте. Простая эвристика: берём все
+        # «слова» из issue.word (если оно есть в тексте) и пробуем заменить
+        # на heard.
+        word = issue.word.strip().lower()
+        if not word:
+            return text, None
+        # Ищем в тексте (case-insensitive) первое вхождение слова.
+        pattern = re.compile(r"\b" + re.escape(word) + r"\b", re.IGNORECASE)
+        if pattern.search(text):
+            new_text = pattern.sub(heard, text, count=1)
+            return new_text, FixApplied(
+                kind="number", word=word, replacement=heard,
+                rule="number_to_digits",
+            )
+        # Если issue.word не нашли в тексте — попробуем самое длинное русское
+        # числительное в тексте, которое могло превратиться в heard. Это
+        # уже эвристика, лучше пересинтез.
     return text, None
+
+
+def _rule_stress_add_accent(text: str, issue: Issue) -> tuple[str, FixApplied | None]:
+    """Для `stress` если метки ударения НЕТ — попробовать добавить через stress.py.
+
+    Безопаснее, чем кажется: словарь `app/stress.py` (OpenRussian CC BY-SA)
+    содержит ударения для 526 тыс. словоформ. Если слово в словаре — метка
+    добавляется автоматически, и синтез ElevenLabs v3 её понимает.
+    """
+    word = issue.word.strip().lower()
+    if not word or len(word) < 3:
+        return text, None
+    # Ищем слово в тексте (case-insensitive).
+    pattern = re.compile(r"\b" + re.escape(word) + r"\b", re.IGNORECASE)
+    match = pattern.search(text)
+    if not match:
+        return text, None
+    # Достаём реальное написание из текста (с сохранением регистра).
+    original = match.group(0)
+    # Пробуем взять ударение из словаря stress.py. Если нет — пропускаем.
+    try:
+        from app import stress
+        accented = stress.mark(original)
+    except Exception:
+        return text, None
+    if accented == original:
+        # Словарь не помог (омограф или нет в базе) — пропускаем.
+        return text, None
+    if _ACCENT not in accented:
+        return text, None
+    new_text = text.replace(original, accented, 1)
+    return new_text, FixApplied(
+        kind="stress", word=original, replacement=accented,
+        rule="stress_add_accent",
+    )
 
 
 def _rule_missing_extra_retry(text: str, issue: Issue) -> tuple[str, FixApplied | None]:
@@ -232,7 +328,8 @@ def apply_fixes(text: str, issues: list[Issue]) -> tuple[str, list[FixApplied]]:
         fixed = new_text
         applied.append(fix)
 
-    # 2. stress: снять метку ударения — если хоть один issue про ударение
+    # 2. stress: две стратегии — сначала снять метку (если стоит), потом
+    # добавить через словарь stress.py (если нет).
     has_stress = any(i.kind == "stress" for i in issues)
     if has_stress:
         for issue in issues:
@@ -243,6 +340,16 @@ def apply_fixes(text: str, issues: list[Issue]) -> tuple[str, list[FixApplied]]:
                 fixed = new_text
                 applied.append(fix)
                 break
+        # Если метка не стояла — пробуем добавить через словарь.
+        if fixed == text:
+            for issue in issues:
+                if issue.kind != "stress":
+                    continue
+                new_text, fix = _rule_stress_add_accent(fixed, issue)
+                if fix is not None:
+                    fixed = new_text
+                    applied.append(fix)
+                    break
 
     # 3. break: дефис в длинное слово
     has_break = any(i.kind == "break" for i in issues)
@@ -256,10 +363,22 @@ def apply_fixes(text: str, issues: list[Issue]) -> tuple[str, list[FixApplied]]:
                 applied.append(fix)
                 break
 
-    # 4. number / missing / extra: только лог (текст не правим)
+    # 4. number: Gemini слышит цифры — заменяем пропись на цифры
+    has_number = any(i.kind == "number" for i in issues)
+    if has_number:
+        for issue in issues:
+            if issue.kind != "number":
+                continue
+            new_text, fix = _rule_number_retry(fixed, issue)
+            if fix is not None:
+                fixed = new_text
+                applied.append(fix)
+                break
+
+    # 5. missing / extra: только лог (текст не правим)
     seen: set[tuple[str, str]] = set()
     for issue in issues:
-        if issue.kind in ("number", "missing", "extra"):
+        if issue.kind in ("missing", "extra"):
             key = (issue.kind, issue.word)
             if key in seen:
                 continue
