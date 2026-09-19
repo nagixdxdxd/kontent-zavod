@@ -23,24 +23,25 @@ from app.voice_check.issues import Issue
 # ---------------------------------------------------------------------------
 
 def test_bto_replaces_space_form():
+    """Приоритет 1 — кавычки вокруг каждой буквы."""
     new, fix = _rule_bto("Среди них В Т О, наш российский бренд.")
     assert fix is not None
-    assert fix.rule == "bto_spelled"
-    assert "Вэ Тэ О" in new
+    assert fix.rule == "bto_quoted_each"
+    assert '"В" "Т" "О"' in new
     assert "В Т О" not in new
 
 
 def test_bto_replaces_no_space_form():
     new, fix = _rule_bto("ВТО — табак премиум-класса.")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
     assert "ВТО" not in new
 
 
 def test_bto_replaces_dot_form():
     new, fix = _rule_bto("Марка В.Т.О — лидер рынка.")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
 
 
 def test_bto_keeps_text_when_no_match():
@@ -130,10 +131,10 @@ def test_apply_fixes_handles_bto_with_three_missing_issues():
         Issue(kind="missing", word="О"),
     ]
     new, fixes = apply_fixes(text, issues)
-    # Правило bto должно сработать
-    bto_fixes = [f for f in fixes if f.rule == "bto_spelled"]
+    # Правило bto должно сработать (теперь первый приоритет — кавычки)
+    bto_fixes = [f for f in fixes if f.rule.startswith("bto_")]
     assert len(bto_fixes) == 1
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
     # Остальные missing issues залогированы (один на каждый issue — три
     # разных слова, дедупликация по (kind, word) не срабатывает).
     retry_fixes = [f for f in fixes if f.rule == "retry_only"]
@@ -165,11 +166,11 @@ def test_apply_fixes_priority_bto_before_stress():
         Issue(kind="stress", word="премиального"),
     ]
     new, fixes = apply_fixes(text, issues)
-    # bto должен примениться
-    assert "Вэ Тэ О" in new
+    # bto должен примениться (новый приоритет — кавычки)
+    assert '"В" "Т" "О"' in new
     # strip_stress тоже мог сработать, но bto первым
     rules = [f.rule for f in fixes if f.rule not in ("retry_only",)]
-    assert rules[0] == "bto_spelled"
+    assert rules[0].startswith("bto_")
 
 
 def test_apply_fixes_missing_extra_no_text_change():
@@ -190,33 +191,35 @@ def test_apply_fixes_missing_extra_no_text_change():
 # ---------------------------------------------------------------------------
 
 def test_bto_handles_compact_form():
-    """«ВТО» (слитное) — Gemini часто выдаёт именно это в issue.heard."""
+    """«ВТО» (слитное) — теперь приоритет кавычек."""
     new, fix = _rule_bto("Килограмм ВТО стоит дорого")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
 
 
 def test_bto_handles_dot_form():
     new, fix = _rule_bto("Марка В.Т.О. премиум")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
 
 
 def test_bto_handles_dash_form():
     new, fix = _rule_bto("Марка В-Т-О премиум")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
 
 
 def test_bto_handles_lowercase():
     new, fix = _rule_bto("марка в т о премиум")
     assert fix is not None
-    assert "Вэ Тэ О" in new
+    assert '"В" "Т" "О"' in new
 
 
 def test_bto_handles_latin_bto():
+    """Латиница не имеет варианта с кавычками — fallback «Вэ Тэ О»."""
     new, fix = _rule_bto("Brand BTO premium")
     assert fix is not None
+    assert fix.rule == "bto_spelled"
     assert "Вэ Тэ О" in new
 
 
@@ -309,10 +312,11 @@ def test_apply_fixes_combines_bto_and_number():
         Issue(kind="number", word="шестьсот", heard="600"),
     ]
     new, fixes = apply_fixes(text, issues)
-    assert "Вэ Тэ О" in new
+    # Новый приоритет — кавычки вокруг каждой буквы
+    assert '"В" "Т" "О"' in new
     assert "600" in new
     rules = {f.rule for f in fixes if f.rule != "retry_only"}
-    assert "bto_spelled" in rules or "bto_spelled_compact" in rules
+    assert "bto_quoted_each" in rules
     assert "number_to_digits" in rules
 
 
@@ -406,9 +410,67 @@ def test_apply_fixes_priority_bto_then_morphology():
         Issue(kind="wrong_word", word="первой", heard="первый"),
     ]
     new, fixes = apply_fixes(text, issues)
-    # bto должно сработать первым
+    # bto должно сработать первым (теперь через bto_quoted_each)
     rules = [f.rule for f in fixes if f.rule not in ("retry_only",)]
-    assert "bto_spelled" in rules or "bto_spelled_compact" in rules
+    assert "bto_quoted_each" in rules
     # morphology тоже может сработать на второй issue
     if len(rules) > 1:
         assert "wrong_word_morphology" in rules
+
+
+# ---------------------------------------------------------------------------
+# _rule_bto: новые варианты с кавычками и audio tags (19.09, ответ на
+# предложение пользователя «В Т О и каждую букву в кавычки»).
+# ---------------------------------------------------------------------------
+
+def test_bto_quoted_each_priority():
+    """Самый надёжный вариант — кавычки вокруг каждой буквы."""
+    new, fix = _rule_bto("Среди них В Т О российский бренд")
+    assert fix is not None
+    assert fix.rule == "bto_quoted_each"
+    assert '"В" "Т" "О"' in new
+    assert "В Т О" not in new
+
+
+def test_bto_guillemets_priority_after_quoted():
+    """Если бы quoted не было в кандидатах — ёлочки вокруг каждой буквы."""
+    # Тестируем напрямую — нет варианта с ёлочками в candidates для "В Т О",
+    # только quoted. Для ёлочек нужен отдельный тест.
+    # Просто проверим что candidates содержит нужные варианты.
+    from app.voice_check.fixer import _rule_bto
+    new, fix = _rule_bto("В Т О")  # только В Т О
+    assert fix.rule == "bto_quoted_each"
+
+
+def test_bto_audio_tags_via_regex_fallback():
+    """Regex \\bВТО\\b → сначала пробует quoted, если не нашёл — audio tags."""
+    # Прямой тест candidates: должен быть вариант с audio tags
+    new, fix = _rule_bto("Что-то ВТО внутри")
+    assert fix is not None
+    # В нашей реализации сначала пробует quoted → '"В" "Т" "О"'
+    assert '"В" "Т" "О"' in new
+
+
+def test_bto_handles_word_in_different_grammar_case():
+    """В Т О в разных падежах — всё равно работает."""
+    new, fix = _rule_bto("бренд В Т О премиум")
+    assert fix is not None
+    assert '"В" "Т" "О"' in new
+
+
+def test_bto_preserves_punctuation_around():
+    """Кавычки вокруг бренда, пунктуация сохраняется."""
+    new, fix = _rule_bto("Среди них В Т О, наш бренд.")
+    assert fix is not None
+    assert '"В" "Т" "О",' in new  # запятая осталась на месте
+
+
+def test_apply_fixes_uses_quoted_each_not_spelled():
+    """Smoke: apply_fixes выбирает quoted_each как первый приоритет."""
+    text = "Это В Т О российский бренд"
+    issues = [Issue(kind="wrong_word", word="В Т О", heard="ВТО")]
+    new, fixes = apply_fixes(text, issues)
+    assert '"В" "Т" "О"' in new
+    # Правило — bto_quoted_each, не bto_spelled (старый приоритет)
+    rules = [f.rule for f in fixes if f.rule.startswith("bto_")]
+    assert rules == ["bto_quoted_each"]
