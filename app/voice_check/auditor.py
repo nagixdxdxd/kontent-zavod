@@ -30,6 +30,7 @@ from loguru import logger
 
 from app.config import settings
 from app.voice_check import gigaam_helper
+from app.voice_check.bto_filter import filter_bto_false_positives
 from app.voice_check.issues import Issue, IssueKind, Report
 from app.voice_check.prompts import SYSTEM, user_message
 
@@ -134,6 +135,11 @@ def _parse_report(payload: dict, model: str, audio_seconds: float) -> Report:
             detail=str(it.get("detail", "")).strip(),
             fix=str(it.get("fix", "")).strip(),
         ))
+    # Фильтруем false-positive issues про бренд В Т О. Gemini-классификатор
+    # не различает варианты написания бренда (В Т О / ВТО / Вэ Тэ О) и
+    # считает любое расхождение между текстом и звуком браком. Для бренда
+    # это нормально — все варианты валидны.
+    issues = filter_bto_false_positives(issues)
     transcript = str(payload.get("transcript", "")).strip()
     return Report(
         issues=issues,
