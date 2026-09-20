@@ -39,3 +39,12 @@
 1. `SjKr3rck4IUb2jrMQdC8` (WTO Narrator, клон из ролика «Награды») — **отброшен 19.09** как грубый.
 2. Перебор 5 голосов-кандидатов на 20.09 → выбран WTO-Anton (`TpZlRcB7rTBboAYWa2DC`).
 3. Перебор 4 настроек narrator на 20.09 → выбран «спокойный профиль» (stab=0.85, style=0.0, sim=0.80).
+
+## Scene Reviewer (визуальный QC) — добавлен 20.09.2026
+
+- `app/agents/scene_reviewer.py` — главный агент, проверяет готовые кадры story-ролика перед сборкой.
+- 5 критериев: соответствие сценарию, бренд в кадре, атмосфера, качество, логика.
+- Гибрид моделей: лёгкие проверки → `google/gemini-2.5-flash`, тяжёлые → `anthropic/claude-sonnet-5`.
+- **Авто-пересъём**: если score < `scene_reviewer_min_score` (default 0.75) — pipeline добавляет nudge в промпт и переснимает кадр (до `scene_reviewer_max_attempts`=2 попыток).
+- Настройки в `.env` через config.py: `scene_reviewer_enabled`, `scene_reviewer_min_score`, `scene_reviewer_max_attempts`, `scene_reviewer_flash_model`, `scene_reviewer_smart_model`.
+- Если agent не уверен — лучше переснять, чем пропустить брак: дефолтный порог 0.75 оставляет запас на «мягкие» фейлы (одна атмосфера не роняет кадр, а вот комбо «соответствие + бренд» — да).
