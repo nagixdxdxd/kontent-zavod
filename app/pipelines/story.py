@@ -28,7 +28,8 @@ from loguru import logger
 
 import difflib
 
-from app import label_check, voice
+from app import label_check, scenario_lint, storyboard_lint, visual_qc, voice
+from app.agents import scene_reviewer
 from app.agents.story import Shot, make_story, numbers_note
 from app.config import settings
 from app.db.models import Asset, AssetKind, Task, TaskStatus
@@ -335,6 +336,25 @@ class Frame:
     motion: str     # задание оживления
     jar: bool       # в кадре наша банка
     person: bool    # в кадре мастер
+
+
+def _detect_genre(text: str) -> str:
+    """Грубая эвристика жанра сцены по speech.
+
+    Используется scene_reviewer.atmosphere_ok для проверки mood кадра.
+    Возвращает одно из 4 жанровых ярлыков; пустую строку — если сцена
+    не подходит ни под один жанр.
+    """
+    t = text.lower()
+    if any(w in t for w in ("премиум", "элитн", "эксклюзив", "отбор", "крафт")):
+        return "премиум-атмосфера"
+    if any(w in t for w in ("вечер", "пятниц", "отдых", "уют", "расслаб", "закат")):
+        return "уютный вечер"
+    if any(w in t for w in ("друг", "компани", "вместе", "посиделк", "вечеринк")):
+        return "дружеская посиделка"
+    if any(w in t for w in ("истори", "бренд", "производств", "эксперт", "обзор")):
+        return "экспертная подача"
+    return ""
 
 
 def _frame(shot: Shot) -> Frame:
@@ -653,6 +673,12 @@ async def _timed_plan(shots: list[Shot], mp3: Path, total: float,
 _MINUTES_PER_WAVE = 6.5
 _MINUTES_AROUND = 5
 
+# Защита от крупного плана лица (фидбэк Alexey 16.09): после генерации кадра
+# спрашиваем vision-LLM «есть лицо крупным планом?»; если да — добавляем жёсткий
+# запрет в промт и переснимаем. После _MAX_FACE_ATTEMPTS попыток оставляем как
+# есть — QC слой заметит нарушение.
+_MAX_FACE_ATTEMPTS = 2
+
 
 def _eta_minutes(shots: int) -> int:
     at_once = max(1, settings.media_parallel_videos)
@@ -664,6 +690,19 @@ async def _voice(text: str, work: Path) -> tuple[Path, float]:
     mp3 = work / "voice.mp3"
     wav = work / "voice.wav"
     if not wav.exists():      # озвучка тоже платная — на перезапуске не повторяем
+        # Линтер сценария: блокируем синтез при ошибках ДО того, как сжечь
+        # кредиты на озвучку и пересборку кадра. Story-пайп отдельно от
+        # step_generate_voice — здесь своя проверка.
+        scenario_report = scenario_lint.lint(text)
+        if not scenario_report.ok:
+            logger.warning(
+                "story._voice: blocked by scenario_lint: {}",
+                "; ".join(f"{i.code} {i.bad}" for i in scenario_report.errors),
+            )
+            raise RuntimeError(
+                f"scenario_lint errors: "
+                + "; ".join(f"{i.code}:{i.bad}" for i in scenario_report.errors)
+            )
         # Через `voice.speak`, а не напрямую: он чистит текст и переснимает
         # дубль, если в нём повтор слова или обрыв (жалобы заказчика 17.08).
         mp3.write_bytes(
@@ -689,17 +728,101 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
     # кадра, и перезапуск рисует заново кадры всех товарных планов, которые
     # оживлять не будет (задача 62, 12.09: лишние кредиты и падение на upload 500).
     if not raw.exists() and not still.exists():
-        if frame.jar and not frame.person:
-            data = await _readable_still(frame.look, await product_refs())
-        elif frame.jar:
-            # Название проверяем и здесь (CARIBBEAN в задаче 57 прошёл именно в
-            # плане с мастером), но без «придвинь банку к объективу».
-            data = await _readable_still(frame.look, await product_refs(face=True),
-                                         nudge=False)
+        # Защита от крупного плана лица (Alexey 16.09: «мимика говорящего
+        # человека ломается», картинки в кадре расходятся с голосом). Если
+        # модель выдала лицо крупно — переснимаем с жёстким запретом в промте.
+        look = frame.look
+        # Scene Reviewer (20.09): после успешной проверки лица прогоняем
+        # остальные проверки (соответствие/бренд/атмосфера/качество/логика).
+        # Если итоговый score ниже порога — переснимаем с nudge от агента.
+        # Используем единый цикл сценариев с лимитом scene_reviewer_max_attempts.
+        _MAX_REVIEW_ATTEMPTS = max(_MAX_FACE_ATTEMPTS, settings.scene_reviewer_max_attempts)
+        # Бренд требуется, если сцена продуктовая (frame.jar) или в speech есть В Т О.
+        _speech_text = shot.text or ""
+        _requires_brand = bool(frame.jar) or any(
+            tag in _speech_text.upper() for tag in ("В Т О", "ВТО", "WTO", "ВЭ-ТЭ-О", "ВЭ ТЭ О")
+        )
+        for attempt in range(_MAX_REVIEW_ATTEMPTS):
+            if frame.jar and not frame.person:
+                data = await _readable_still(look, await product_refs())
+            elif frame.jar:
+                # Название проверяем и здесь (CARIBBEAN в задаче 57 прошёл именно в
+                # плане с мастером), но без «придвинь банку к объективу».
+                data = await _readable_still(look, await product_refs(face=True),
+                                             nudge=False)
+            else:
+                data = await media.image(look, aspect="16:9",
+                                         refs=location_refs(face=frame.person) or None)
+
+            # Шаг 1: проверка лица (быстрая, как и раньше — крупный план = брак
+            # только на не-продуктовых кадрах).
+            face_ok = (
+                frame.person
+                or not await visual_qc.has_face_close_up(data)
+            )
+            if not face_ok:
+                if attempt < _MAX_REVIEW_ATTEMPTS - 1:
+                    logger.warning(
+                        "story._shot_clip: кадр {} содержит лицо крупно, "
+                        "переснимаю (попытка {}/{})",
+                        shot.idx, attempt + 1, _MAX_REVIEW_ATTEMPTS,
+                    )
+                    look = (
+                        look + " — ABSOLUTELY NO FACES, NO PORTRAITS, NO HUMAN "
+                        "FACES VISIBLE, ONLY ATMOSPHERIC BACKGROUND OR HANDS"
+                    )
+                    key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
+                    still = work / f"still_{key}.png"
+                    continue
+                logger.warning(
+                    "story._shot_clip: кадр {} после {} попыток всё ещё с лицом — "
+                    "пропускаю scene_reviewer, оставляю как есть",
+                    shot.idx, _MAX_REVIEW_ATTEMPTS,
+                )
+                still.write_bytes(data)
+                break
+
+            # Шаг 2: Scene Reviewer (комплексная проверка).
+            review = await scene_reviewer.review_scene(
+                data,
+                speech=_speech_text,
+                visual_prompt=frame.look,
+                genre=_detect_genre(_speech_text),
+                requires_brand=_requires_brand,
+                attempts=attempt + 1,
+            )
+            if review.ok:
+                logger.info(
+                    "story._shot_clip: кадр {} ок (score={:.2f}, попытка {}/{})",
+                    shot.idx, review.score, attempt + 1, _MAX_REVIEW_ATTEMPTS,
+                )
+                break
+            # Не ок — решаем, переснимать ли.
+            if attempt < _MAX_REVIEW_ATTEMPTS - 1:
+                logger.warning(
+                    "story._shot_clip: кадр {} не прошёл scene_reviewer "
+                    "(score={:.2f}, issues={}, попытка {}/{})",
+                    shot.idx, review.score, review.issues(),
+                    attempt + 1, _MAX_REVIEW_ATTEMPTS,
+                )
+                look = look + (review.recommended_nudge or
+                               " — улучши композицию, освещение и общую атмосферу кадра")
+                key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
+                still = work / f"still_{key}.png"
+            else:
+                logger.warning(
+                    "story._shot_clip: кадр {} после {} попыток scene_reviewer "
+                    "всё ещё ниже порога (score={:.2f}) — оставляю как есть",
+                    shot.idx, _MAX_REVIEW_ATTEMPTS, review.score,
+                )
         else:
-            data = await media.image(frame.look, aspect="16:9",
-                                     refs=location_refs(face=frame.person) or None)
-        still.write_bytes(data)
+            # Если цикл завершился без break (все попытки использованы и ок не достигнут).
+            # В этом случае data уже записан последним вызовом image().
+            pass
+        # Если вышли через break — data содержит ок-кадр. Записываем на диск.
+        if "data" in dir() and data is not None:
+            still.write_bytes(data)
+        # Если data нет (что не должно случиться), ничего не пишем — кэш останется.
 
     if not raw.exists():
         raw.write_bytes(await media.animate(
@@ -763,6 +886,24 @@ async def build_story(
     `task_id` нужен только для отметок о прогрессе на панели — без него всё
     работает так же.
     """
+    # Линтер раскадровки: блокируем структурные нарушения ДО того, как сжечь
+    # кредиты на озвучку и генерацию кадров. Поддерживает story-формат
+    # (text/image/motion) и диалоговый (speech/visual_prompt).
+    from dataclasses import asdict
+    sb_report = storyboard_lint.lint([asdict(s) for s in shots])
+    if not sb_report.ok:
+        issue_summary = "; ".join(
+            f"{i.code}@{i.scene_idx}:{i.message}" for i in sb_report.errors[:5]
+        )
+        logger.warning(
+            "build_story: blocked by storyboard_lint: {}", issue_summary,
+        )
+        raise RuntimeError(f"storyboard_lint errors: {issue_summary}")
+    if sb_report.warnings:
+        logger.info(
+            "build_story: warnings: {}",
+            "; ".join(f"{i.code}@{i.scene_idx}" for i in sb_report.warnings[:5]),
+        )
     # Считаем деньги ДО первой генерации: недоделанный ролик хуже, чем честный
     # отказ на старте — за брошенные посередине планы уже заплачено.
     left = len(shots) - len(list(work.glob("shot_*.mp4")))

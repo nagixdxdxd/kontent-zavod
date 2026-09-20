@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     voice_check_gigam: bool = False  # auto-detect при первом импорте
     # Сколько попыток синтеза делать после плохого аудита, прежде чем сдаться.
     voice_check_max_attempts: int = 5
+    # --- Scene Reviewer (визуальный QC кадров story-ролика) ---
+    # Real-time проверка готовых кадров через VLM после генерации. Если оценка
+    # ниже scene_reviewer_min_score — pipeline переснимает кадр с уточнённым
+    # промптом (max scene_reviewer_max_attempts попыток). Гибрид моделей:
+    # лёгкие проверки (атмосфера, качество) идут на Flash, тяжёлые
+    # (соответствие, логика, бренд) — на Sonnet 5.
+    scene_reviewer_enabled: bool = True
+    scene_reviewer_min_score: float = 0.75
+    scene_reviewer_max_attempts: int = 2
+    scene_reviewer_flash_model: str = "google/gemini-2.5-flash"
+    scene_reviewer_smart_model: str = "anthropic/claude-sonnet-5"
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
