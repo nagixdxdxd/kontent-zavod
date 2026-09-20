@@ -81,6 +81,15 @@ _WEIGHTS = {
     "logic": 0.15,
 }
 
+# Порядок добавления проверок в checks[] внутри review_scene(). Нужен для
+# hard-fail правила: по индексу понимаем, какая именно проверка упала.
+_CHECK_ORDER = ("matches_speech", "brand", "atmosphere", "quality", "logic")
+
+
+def _check_name_by_index(i: int) -> str:
+    """По индексу в checks[] возвращает машинное имя проверки."""
+    return _CHECK_ORDER[i] if i < len(_CHECK_ORDER) else ""
+
 
 def _score(checks: list[CheckResult]) -> float:
     """Считаем взвешенный score по checks.
@@ -162,17 +171,32 @@ async def review_scene(
 
     score = _score(checks)
     failed = [c for c in checks if not c.passed]
-    # nudge генерируем только если итоговый score ниже порога — иначе кадр
-    # прошёл, переснимать нечего и pipeline не должен получить «ложный» хвост.
+    # Hard-fail правило (20.09): если хоть одна критичная проверка упала —
+    # кадр автоматически не проходит, даже если общий score в норме.
+    # Лучше переснять и потратить кредиты, чем пустить брак в ролик.
+    hard_fail_names = set(settings.scene_reviewer_hard_fail)
+    hard_failed = [
+        c for i, c in enumerate(checks)
+        if _check_name_by_index(i) in hard_fail_names and not c.passed
+    ]
+    meets_score = score >= settings.scene_reviewer_min_score
+    is_ok = meets_score and not hard_failed
+
+    # nudge генерируем только если кадр не прошёл — иначе переснимать нечего
+    # и pipeline не должен получить «ложный» хвост.
     nudge = (
         _build_nudge(failed, speech=speech, visual_prompt=visual_prompt)
-        if (failed and score < settings.scene_reviewer_min_score)
-        else ""
+        if not is_ok else ""
     )
 
     report = SceneReviewReport(
         score=score, checks=checks, attempts=attempts, recommended_nudge=nudge,
     )
+    if hard_failed:
+        logger.warning(
+            "scene_reviewer: hard-fail сработал ({}) — кадр брак независимо от score",
+            [c.comment for c in hard_failed],
+        )
     logger.info(
         "scene_reviewer: score={:.2f} (порог={:.2f}), ok={}, issues={}",
         score, settings.scene_reviewer_min_score, report.ok, report.issues(),
