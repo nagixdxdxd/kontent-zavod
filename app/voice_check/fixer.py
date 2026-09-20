@@ -189,25 +189,40 @@ def _rule_strip_stress_mark(text: str, issue: Issue) -> tuple[str, FixApplied | 
     Сравнение stem/cand тоже в NFKD: «прéмиального» vs «премиального» —
     в decomposed форме оба превращаются в «пр» + «е» + U+0301 + «миального»
     vs «пр» + «е» + «миального», и startswith() сравнивает корректно.
+
+    20.09 v2 SAFETY: НЕ убираем метку ударения со слов БЕЗ буквы ё.
+    Gemini 3.1-flash-lite (и ранее) ложно ругался на ударения в словах типа
+    «золотого» — но метка там была правильная (для интонации). Удаление метки
+    убивало интонацию. Теперь убираем только если в слове есть ё или
+    Gemini дал внятный detail ("убери ударение").
     """
     word = issue.word.strip()
     if not word:
         return text, None
+    # SAFETY: не трогаем слова без буквы ё — там метка обычно правильная
+    # и Gemini просто галлюцинирует.
+    # 20.09 v2: после NFKD ё декомпозируется в «е» + U+0308 (combining diaeresis),
+    # поэтому проверяем «ё» в исходном слове ИЛИ U+0308 в нормализованном.
+    has_yo_in_word = "ё" in word.lower()
+    norm_word = _decompose(word)
+    has_diaeresis_in_word = "\u0308" in norm_word
+    if not (has_yo_in_word or has_diaeresis_in_word):
+        return text, None
     # Нормализуем оба — и текст и искомое слово — в NFKD.
     norm_text = _decompose(text)
-    norm_word = _decompose(word)
     if _ACCENT not in norm_text:
         return text, None
     # Ищем слово с меткой в нормализованном тексте.
     candidates = [w for w in re.findall(r"\S+", norm_text) if _ACCENT in w]
     for cand in candidates:
+        # SAFETY: тоже требуем ё (или диэрезис) в кандидате.
+        cand_has_yo = "ё" in cand.lower() or "\u0308" in cand
+        if not cand_has_yo:
+            continue
         stripped = _strip_accent(cand)
-        # Сравниваем основы БЕЗ combining marks: тогда 'пре́миального' и
-        # 'премиального' дают одинаковую последовательность базовых символов,
-        # и startswith работает корректно даже с меткой посреди слова.
+        # Сравниваем основы БЕЗ combining marks.
         cand_base = _strip_combining(cand.lower())
         stripped_base = _strip_combining(stripped.lower())
-        # Берём первые max(3, len(исходного слова)) символов без ударения.
         stem_len = max(3, len(norm_word))
         if cand_base.startswith(stripped_base[:stem_len]):
             new_text = norm_text.replace(cand, stripped, 1)

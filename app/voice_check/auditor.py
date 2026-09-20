@@ -329,4 +329,49 @@ async def audit(audio: bytes, expected_text: str, *,
     if not report.ok:
         logger.info("voice_check: аудитор нашёл {} проблем (фат {})",
                     len(report.issues), report.fatal_count)
+
+    # ASR-проверка опасных паттернов (20.09 v2): если GigaAM расшифровал
+    # что-то из DANGEROUS_PATTERNS (например, «Ухголь» вместо «Уголь»),
+    # добавляем жёсткий wrong_word. Это второй слой после Gemini — Gemini
+    # может пропустить, GigaAM поймает фонетически.
+    if gigaam_transcript:
+        dangerous_issues = _detect_dangerous_patterns(gigaam_transcript)
+        if dangerous_issues:
+            logger.warning(
+                "voice_check: ASR-проверка поймала {} опасных паттернов: {}",
+                len(dangerous_issues),
+                [(i.word, i.heard) for i in dangerous_issues],
+            )
+            report.issues.extend(dangerous_issues)
+
     return report
+
+
+def _detect_dangerous_patterns(asr_transcript: str) -> list[Issue]:
+    """Ищет опасные фонетические паттерны в ASR-расшифровке.
+
+    Каждый паттерн из `prompts.DANGEROUS_PATTERNS` — пара (эталон, опасные_варианты).
+    Если в расшифровке встречается опасный вариант — возвращаем Issue с
+    kind=wrong_word (фатальный).
+    """
+    from app.voice_check.prompts import DANGEROUS_PATTERNS
+    issues: list[Issue] = []
+    transcript_lower = asr_transcript.lower()
+    for expected, dangerous_variants in DANGEROUS_PATTERNS:
+        for variant in dangerous_variants:
+            if variant.lower() in transcript_lower:
+                # Эталон уже есть в тексте — Gemini мог не заметить,
+                # но ASR поймал. Делаем фатальную wrong_word.
+                issues.append(Issue(
+                    kind="wrong_word",
+                    word=expected,
+                    heard=variant,
+                    start=0.0,
+                    end=0.0,
+                    detail=f"ASR-проверка: в расшифровке «{variant}», "
+                           f"ожидалось «{expected}»",
+                    fix=f"заменить «{expected}» на фонетически простой синоним "
+                        f"или добавить паузу между слогами",
+                ))
+                break  # один issue на эталонное слово
+    return issues

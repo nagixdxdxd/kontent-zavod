@@ -55,21 +55,42 @@ def test_bto_keeps_text_when_no_match():
 # ---------------------------------------------------------------------------
 
 def test_strip_stress_removes_accent():
-    """Кириллическая «е» + combining acute — реальный случай в проекте.
+    """Кириллическая «ё» + combining acute — реальный случай в проекте.
     Латинская «é» (U+00E9) NFKD не разворачивает, поэтому используем
-    явную декомпозицию: U+0435 + U+0301.
+    явную декомпозицию: U+0435 + U+0301 (для «е» в комбинации с ё — но
+    20.09 v2: требуем ё в слове, чтобы не ломать интонацию слов без ё).
     """
     ACC = "\u0301"
-    CYR_E = "\u0435"  # кириллическая «е»
-    word_with_accent = "пр" + CYR_E + ACC + "миального"
+    CYR_O = "\u043e"  # кириллическая «о»
+    # Слово с ё: «всё» с ударением на «ё»
+    word_with_accent = "вс" + CYR_O + ACC + "ё"
     text = f"Это {word_with_accent} класса"
     assert ACC in text  # sanity check
-    issue = Issue(kind="stress", word="премиального", detail="неверное ударение")
+    issue = Issue(kind="stress", word="всё", detail="неверное ударение")
     new, fix = _rule_strip_stress_mark(text, issue)
     assert fix is not None
     assert fix.rule == "strip_accent"
     assert ACC not in new
-    assert "пр" + CYR_E + "миального" in new  # без метки, кириллическая е
+    # После _strip_accent «ё» остаётся как U+0451 (или NFKD-декомпозиция
+    # в «е» + U+0308). Главное — метки ударения U+0301 уже нет.
+    assert ACC not in new
+    # «всё» в нормальной форме (ё без combining) — должно быть в тексте.
+    assert "вс" + "\u0451" in new or "всо\u0435\u0308" in new
+
+
+def test_strip_stress_skips_when_no_yo_in_word():
+    """20.09 v2 SAFETY: слова БЕЗ ё не трогаем (там метка обычно правильная,
+    Gemini галлюцинирует). «премиального» — без ё → strip_accent пропускает.
+    """
+    ACC = "\u0301"
+    CYR_E = "\u0435"
+    word_with_accent = "пр" + CYR_E + ACC + "миального"
+    text = f"Это {word_with_accent} класса"
+    issue = Issue(kind="stress", word="премиального", detail="неверное ударение")
+    new, fix = _rule_strip_stress_mark(text, issue)
+    # SAFETY: пропускаем — не трогаем слова без ё
+    assert fix is None
+    assert ACC in new  # метка осталась на месте
 
 
 def test_strip_stress_skips_when_no_accent_in_text():
@@ -148,14 +169,28 @@ def test_apply_fixes_empty_issues_returns_unchanged():
 
 
 def test_apply_fixes_only_stress_no_bto():
-    """Если нет «В Т О», должно сработать strip_stress."""
+    """Если нет «В Т О», должно сработать strip_stress — НО только для
+    слова с ё (20.09 v2 SAFETY). Используем «всё» с ударением."""
+    ACC = "\u0301"
+    CYR_O = "\u043e"
+    text = f"Это в{CYR_O}{ACC}ё класса табак"
+    issues = [Issue(kind="stress", word="всё", detail="неверно")]
+    new, fixes = apply_fixes(text, issues)
+    assert any(f.rule == "strip_accent" for f in fixes)
+    assert ACC not in new
+
+
+def test_apply_fixes_skips_stress_for_words_without_yo():
+    """20.09 v2 SAFETY: слова без ё НЕ трогаем, Gemini мог галлюцинировать."""
     ACC = "\u0301"
     CYR_E = "\u0435"
     text = f"Это пр{CYR_E}{ACC}миального класса табак"
     issues = [Issue(kind="stress", word="премиального", detail="неверно")]
     new, fixes = apply_fixes(text, issues)
-    assert any(f.rule == "strip_accent" for f in fixes)
-    assert ACC not in new
+    # SAFETY: strip_accent НЕ должен сработать — слово без ё
+    assert not any(f.rule == "strip_accent" for f in fixes)
+    # Метка осталась на месте
+    assert ACC in new
 
 
 def test_apply_fixes_priority_bto_before_stress():
@@ -321,15 +356,16 @@ def test_apply_fixes_combines_bto_and_number():
 
 
 def test_apply_fixes_stress_strips_when_mark_present():
-    """Если метка ударения стоит И в словаре есть форма — сначала strip."""
+    """Если метка ударения стоит И в словаре есть форма — сначала strip.
+    20.09 v2: используем слово с ё (где strip_accent безопасен)."""
     ACC = "\u0301"
-    CYR_E = "\u0435"
-    # Слово с меткой «премиа́льного» в тексте, Gemini говорит stress.
-    word_accented = "пр" + CYR_E + ACC + "миального"
+    CYR_O = "\u043e"
+    # Слово с меткой ударения на «о»: «всё» (в-со́-ё) с ударением на «о»
+    word_accented = "в" + CYR_O + ACC + "ё"
     text = f"Это {word_accented} класса"
-    issues = [Issue(kind="stress", word="премиального")]
+    issues = [Issue(kind="stress", word="всё")]
     new, fixes = apply_fixes(text, issues)
-    # strip_accent должен сработать первым (раз метка уже есть)
+    # strip_accent должен сработать (метка + ё в слове)
     assert any(f.rule == "strip_accent" for f in fixes)
 
 
