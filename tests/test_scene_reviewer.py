@@ -377,3 +377,125 @@ async def test_two_minor_fails_below_threshold(monkeypatch):
     )
     assert report.ok is False
     assert report.score < 0.85
+
+
+# ---------------------------------------------------------------------------
+# Best-of-N (20.09 v4)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_review_candidates_returns_all(monkeypatch):
+    """review_candidates возвращает отчёт для каждого кандидата."""
+    _patch_all_checks(monkeypatch, {
+        "matches_speech": _ok(),
+        "brand": _ok(),
+        "atmosphere": _ok(),
+        "quality": _ok(),
+        "logic": _ok(),
+    })
+    candidates = [b"\x00\x01", b"\x00\x02", b"\x00\x03"]
+    results = await scene_reviewer.review_candidates(
+        candidates, speech="x", visual_prompt="y",
+        genre="премиум", requires_brand=True,
+    )
+    assert len(results) == 3
+    for cand, res in zip(candidates, results):
+        assert res.still == cand
+        assert res.ok
+
+
+@pytest.mark.asyncio
+async def test_review_candidates_empty(monkeypatch):
+    """Пустой список → пустой результат."""
+    results = await scene_reviewer.review_candidates([])
+    assert results == []
+
+
+def test_select_best_candidate_picks_first_ok():
+    """Если есть ok=True — берём первый детерминированно."""
+    from app.agents.scene_reviewer import CandidateResult
+
+    cands = [
+        CandidateResult(still=b"\x01", report=scene_reviewer.SceneReviewReport(score=0.5)),
+        CandidateResult(still=b"\x02", report=scene_reviewer.SceneReviewReport(score=1.0)),
+        CandidateResult(still=b"\x03", report=scene_reviewer.SceneReviewReport(score=0.9)),
+    ]
+    best = scene_reviewer.select_best_candidate(cands)
+    assert best.still == b"\x02"  # первый ok, не третий
+
+
+def test_select_best_candidate_picks_highest_score_when_all_fail():
+    """Все fail — берём с максимальным score."""
+    from app.agents.scene_reviewer import CandidateResult
+
+    cands = [
+        CandidateResult(still=b"\x01", report=scene_reviewer.SceneReviewReport(score=0.3)),
+        CandidateResult(still=b"\x02", report=scene_reviewer.SceneReviewReport(score=0.7)),
+        CandidateResult(still=b"\x03", report=scene_reviewer.SceneReviewReport(score=0.5)),
+    ]
+    best = scene_reviewer.select_best_candidate(cands)
+    assert best.still == b"\x02"  # максимальный score
+
+
+def test_select_best_candidate_empty():
+    """Пустой список → None."""
+    assert scene_reviewer.select_best_candidate([]) is None
+
+
+@pytest.mark.asyncio
+async def test_best_of_n_one_ok_one_fail(monkeypatch):
+    """Симуляция Best-of-N: один кандидат ok, другой fail — выбираем ok.
+
+    Используем раздельные моки: первый кандидат — все fail, второй — все ok.
+    """
+    which = {"i": 0}
+
+    def _make_fail():
+        async def _fn(*args, **kwargs):
+            which["i"] += 1
+            return CheckResult(passed=False, comment="fail", model="mock")
+        return _fn
+
+    def _make_ok():
+        async def _fn(*args, **kwargs):
+            which["i"] += 1
+            return CheckResult(passed=True, comment="ok", model="mock")
+        return _fn
+
+    async def _pick(still: bytes):
+        """Возвращает «правильный» мок в зависимости от того, какой кандидат проверяется."""
+        # Логика: candidates=[b"\x01", b"\x02"]. review_candidates делает gather
+        # по 5 проверок × 2 кандидатов = 10 вызовов параллельно, НЕ последовательно.
+        # Поэтому переключаем по still (b"\x01" → fail, b"\x02" → ok).
+        # Но мы не видим still в проверках. Поэтому используем глобальный счётчик:
+        # первые 5 вызовов = кандидат 1, следующие 5 = кандидат 2.
+        pass
+
+    # Проще: используем side_effect через список.
+    call_idx = {"i": 0}
+
+    async def _dispatched(*args, **kwargs):
+        call_idx["i"] += 1
+        # 1-5: кандидат 1 (b"\x01"), 6-10: кандидат 2 (b"\x02").
+        if call_idx["i"] <= 5:
+            return CheckResult(passed=False, comment="fail-1", model="mock")
+        return CheckResult(passed=True, comment="ok-2", model="mock")
+
+    monkeypatch.setattr(scene_reviewer, "matches_speech", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "brand_visible_ok", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "atmosphere_ok", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "quality_ok", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "logic_ok", _dispatched)
+
+    candidates = [b"\x01", b"\x02"]
+    results = await scene_reviewer.review_candidates(
+        candidates, speech="x", visual_prompt="y",
+        genre="премиум", requires_brand=True,
+    )
+    # candidates[0] — все 5 fail → ok=False
+    # candidates[1] — все 5 ok → ok=True
+    assert results[0].ok is False
+    assert results[1].ok is True
+    best = scene_reviewer.select_best_candidate(results)
+    assert best.still == b"\x02"
+    assert best.ok

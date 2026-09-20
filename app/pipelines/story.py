@@ -735,94 +735,113 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
         # Scene Reviewer (20.09): после успешной проверки лица прогоняем
         # остальные проверки (соответствие/бренд/атмосфера/качество/логика).
         # Если итоговый score ниже порога — переснимаем с nudge от агента.
-        # Используем единый цикл сценариев с лимитом scene_reviewer_max_attempts.
+        # Best-of-N (20.09 v4): генерируем N кандидатов параллельно, выбираем
+        # лучший через scene_reviewer. Снижает шанс пропустить брак.
         _MAX_REVIEW_ATTEMPTS = max(_MAX_FACE_ATTEMPTS, settings.scene_reviewer_max_attempts)
+        _N = max(1, settings.scene_reviewer_best_of_n)
         # Бренд требуется, если сцена продуктовая (frame.jar) или в speech есть В Т О.
         _speech_text = shot.text or ""
         _requires_brand = bool(frame.jar) or any(
             tag in _speech_text.upper() for tag in ("В Т О", "ВТО", "WTO", "ВЭ-ТЭ-О", "ВЭ ТЭ О")
         )
+        _genre = _detect_genre(_speech_text)
         for attempt in range(_MAX_REVIEW_ATTEMPTS):
-            if frame.jar and not frame.person:
-                data = await _readable_still(look, await product_refs())
-            elif frame.jar:
-                # Название проверяем и здесь (CARIBBEAN в задаче 57 прошёл именно в
-                # плане с мастером), но без «придвинь банку к объективу».
-                data = await _readable_still(look, await product_refs(face=True),
-                                             nudge=False)
-            else:
-                data = await media.image(look, aspect="16:9",
-                                         refs=location_refs(face=frame.person) or None)
-
-            # Шаг 1: проверка лица (быстрая, как и раньше — крупный план = брак
-            # только на не-продуктовых кадрах).
-            face_ok = (
-                frame.person
-                or not await visual_qc.has_face_close_up(data)
-            )
-            if not face_ok:
-                if attempt < _MAX_REVIEW_ATTEMPTS - 1:
-                    logger.warning(
-                        "story._shot_clip: кадр {} содержит лицо крупно, "
-                        "переснимаю (попытка {}/{})",
-                        shot.idx, attempt + 1, _MAX_REVIEW_ATTEMPTS,
+            # Best-of-N: генерируем N кандидатов параллельно.
+            async def _one_gen(idx: int) -> bytes:
+                # Face=True в product_refs только для одного из N — иначе
+                # все кандидаты будут с одним и тем же лицом.
+                if frame.jar and not frame.person:
+                    return await _readable_still(look, await product_refs())
+                if frame.jar:
+                    return await _readable_still(
+                        look,
+                        await product_refs(face=(idx == 0)),
+                        nudge=False,
                     )
-                    look = (
-                        look + " — ABSOLUTELY NO FACES, NO PORTRAITS, NO HUMAN "
-                        "FACES VISIBLE, ONLY ATMOSPHERIC BACKGROUND OR HANDS"
-                    )
-                    key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
-                    still = work / f"still_{key}.png"
-                    continue
-                logger.warning(
-                    "story._shot_clip: кадр {} после {} попыток всё ещё с лицом — "
-                    "пропускаю scene_reviewer, оставляю как есть",
-                    shot.idx, _MAX_REVIEW_ATTEMPTS,
+                return await media.image(
+                    look, aspect="16:9",
+                    refs=location_refs(face=frame.person) or None,
                 )
-                still.write_bytes(data)
-                break
 
-            # Шаг 2: Scene Reviewer (комплексная проверка).
-            review = await scene_reviewer.review_scene(
-                data,
+            candidates: list[bytes] = list(await asyncio.gather(*[
+                _one_gen(i) for i in range(_N)
+            ]))
+
+            # Шаг 1: face check для всех кандидатов параллельно.
+            if not frame.person:
+                face_results = await asyncio.gather(*[
+                    visual_qc.has_face_close_up(c) for c in candidates
+                ])
+                face_ok_idx = [i for i, ok in enumerate(face_results) if not ok]
+                if not face_ok_idx:
+                    if attempt < _MAX_REVIEW_ATTEMPTS - 1:
+                        logger.warning(
+                            "story._shot_clip: кадр {} — все {} кандидатов "
+                            "содержат лицо, переснимаю (попытка {}/{})",
+                            shot.idx, _N, attempt + 1, _MAX_REVIEW_ATTEMPTS,
+                        )
+                        look = (
+                            look + " — ABSOLUTELY NO FACES, NO PORTRAITS, NO HUMAN "
+                            "FACES VISIBLE, ONLY ATMOSPHERIC BACKGROUND OR HANDS"
+                        )
+                        key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
+                        still = work / f"still_{key}.png"
+                        continue
+                    logger.warning(
+                        "story._shot_clip: кадр {} после {} попыток все "
+                        "кандидаты с лицом — пропускаю scene_reviewer",
+                        shot.idx, _MAX_REVIEW_ATTEMPTS,
+                    )
+                    data = candidates[0]
+                    still.write_bytes(data)
+                    break
+                # Оставляем только кандидатов без лица.
+                candidates = [candidates[i] for i in face_ok_idx]
+
+            # Шаг 2: Scene Reviewer для всех оставшихся кандидатов параллельно.
+            results = await scene_reviewer.review_candidates(
+                candidates,
                 speech=_speech_text,
                 visual_prompt=frame.look,
-                genre=_detect_genre(_speech_text),
+                genre=_genre,
                 requires_brand=_requires_brand,
                 attempts=attempt + 1,
             )
-            if review.ok:
-                logger.info(
-                    "story._shot_clip: кадр {} ок (score={:.2f}, попытка {}/{})",
-                    shot.idx, review.score, attempt + 1, _MAX_REVIEW_ATTEMPTS,
-                )
+            best = scene_reviewer.select_best_candidate(results)
+            if best is None:
+                # Не должно случаться — review_candidates возвращает столько же,
+                # сколько получили кандидатов.
+                logger.error("story._shot_clip: пустой результат review_candidates")
                 break
+
+            if best.ok:
+                logger.info(
+                    "story._shot_clip: кадр {} ок (score={:.2f}, из {} кандидатов, "
+                    "попытка {}/{})",
+                    shot.idx, best.score, _N, attempt + 1, _MAX_REVIEW_ATTEMPTS,
+                )
+                still.write_bytes(best.still)
+                break
+
             # Не ок — решаем, переснимать ли.
             if attempt < _MAX_REVIEW_ATTEMPTS - 1:
                 logger.warning(
-                    "story._shot_clip: кадр {} не прошёл scene_reviewer "
+                    "story._shot_clip: кадр {} — лучший из {} не прошёл "
                     "(score={:.2f}, issues={}, попытка {}/{})",
-                    shot.idx, review.score, review.issues(),
+                    shot.idx, _N, best.score, best.report.issues(),
                     attempt + 1, _MAX_REVIEW_ATTEMPTS,
                 )
-                look = look + (review.recommended_nudge or
+                look = look + (best.report.recommended_nudge or
                                " — улучши композицию, освещение и общую атмосферу кадра")
                 key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
                 still = work / f"still_{key}.png"
             else:
                 logger.warning(
-                    "story._shot_clip: кадр {} после {} попыток scene_reviewer "
-                    "всё ещё ниже порога (score={:.2f}) — оставляю как есть",
-                    shot.idx, _MAX_REVIEW_ATTEMPTS, review.score,
+                    "story._shot_clip: кадр {} после {} попыток всё ещё ниже "
+                    "порога (best score={:.2f}) — беру лучший из {}",
+                    shot.idx, _MAX_REVIEW_ATTEMPTS, best.score, _N,
                 )
-        else:
-            # Если цикл завершился без break (все попытки использованы и ок не достигнут).
-            # В этом случае data уже записан последним вызовом image().
-            pass
-        # Если вышли через break — data содержит ок-кадр. Записываем на диск.
-        if "data" in dir() and data is not None:
-            still.write_bytes(data)
-        # Если data нет (что не должно случиться), ничего не пишем — кэш останется.
+                still.write_bytes(best.still)
 
     if not raw.exists():
         raw.write_bytes(await media.animate(

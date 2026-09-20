@@ -33,6 +33,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 
 from loguru import logger
@@ -243,3 +244,76 @@ async def review_and_maybe_nudge(
         attempts=attempts,
     )
     return report.ok, report.recommended_nudge
+
+
+# === Best-of-N (20.09 v4) ====================================================
+
+@dataclass
+class CandidateResult:
+    """Результат review одного кандидата из N параллельных генераций."""
+    still: bytes
+    report: SceneReviewReport
+
+    @property
+    def score(self) -> float:
+        return self.report.score
+
+    @property
+    def ok(self) -> bool:
+        return self.report.ok
+
+
+async def review_candidates(
+    candidates: list[bytes],
+    *,
+    speech: str = "",
+    visual_prompt: str = "",
+    genre: str = "",
+    requires_brand: bool = False,
+    attempts: int = 1,
+) -> list[CandidateResult]:
+    """Параллельно прогоняет scene_reviewer по каждому кандидату.
+
+    Возвращает список CandidateResult в том же порядке, что и candidates.
+    Pipeline сам выбирает лучший (или первый ok) через select_best_candidate.
+    """
+    if not candidates:
+        return []
+
+    # Прогоняем все проверки параллельно — экономит время, VLM-запросы
+    # независимы.
+    reports = await asyncio.gather(*[
+        review_scene(
+            cand,
+            speech=speech,
+            visual_prompt=visual_prompt,
+            genre=genre,
+            requires_brand=requires_brand,
+            attempts=attempts,
+        )
+        for cand in candidates
+    ])
+    return [
+        CandidateResult(still=cand, report=rep)
+        for cand, rep in zip(candidates, reports)
+    ]
+
+
+def select_best_candidate(
+    candidates: list[CandidateResult],
+) -> CandidateResult | None:
+    """Выбирает лучший кандидат из results.
+
+    Логика:
+      1. Если есть хоть один ok=True — берём первый из них (детерминированно,
+         чтобы не было «прыгающего» выбора между запусками).
+      2. Если все провалились — берём тот, у которого максимальный score
+         (наименее плохой).
+      3. Если candidates пуст — None.
+    """
+    if not candidates:
+        return None
+    ok_ones = [c for c in candidates if c.ok]
+    if ok_ones:
+        return ok_ones[0]
+    return max(candidates, key=lambda c: c.score)

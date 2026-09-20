@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # Если хоть одна из этих проверок упала — кадр автоматически брак,
     # независимо от общего score. Список имён проверок (matches_speech/brand).
     scene_reviewer_hard_fail: tuple[str, ...] = ("matches_speech", "brand")
+    # Best-of-N (20.09 v4): генерируем N кадров параллельно, выбираем лучший
+    # через scene_reviewer. 1 = старое поведение (один кадр). 2 = две попытки
+    # в один заход. Стоит ×N кредитов, но резко снижает брак в первой попытке.
+    scene_reviewer_best_of_n: int = 2
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
