@@ -67,11 +67,11 @@ class Settings(BaseSettings):
     # google/gemini-3.1-flash-lite (3 сек, $0.0004 за фразу, нашла баги в
     # тесте). 2.5-flash-lite ещё дешевле ($0.0001) но пропускает проблемы.
     # 2.5-pro/3.1-pro-preview — слишком медленные (12+ сек) для пайплайна.
-    # 20.09 v2: переключили на anthropic/claude-sonnet-5 — Gemini 3.1-flash-lite
-    # галлюцинирует на stress (видит ударения там где их нет) и пропускает
-    # реальные фонетические баги («Уголь» → «Ухголь»). Sonnet медленнее (5-8с),
-    # но фонетически точный. Стоимость: ~$0.03-0.05 на ролик ~90с.
-    voice_check_model: str = "anthropic/claude-sonnet-5"
+    # 20.09 v2: anthropic/claude-sonnet-5 — фоно точный, но через OpenRouter
+    # НЕ поддерживает input audio (404 "No endpoints found that support input
+    # audio"). Переключились на anthropic/claude-sonnet-4.5 — поддерживает
+    # audio-input, медленнее (8-12с) но реально анализирует озвучку.
+    voice_check_model: str = "anthropic/claude-sonnet-4.5"
     # GigaAM — локальный ASR (Сбер), лучший для русской фонетики. Помогает
     # там, где WhisperX ошибается: «полторы тысячи» → «палторы тысячи» и т.п.
     # Если установлен (`pip install gigaam`) — включается автоматически.
