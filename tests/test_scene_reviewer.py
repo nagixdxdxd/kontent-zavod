@@ -108,9 +108,12 @@ async def test_disabled_returns_ok_without_checks(monkeypatch):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_one_fail_lowers_score(monkeypatch):
-    """Только atmosphere fail → score падает на её долю (15%).
-    С ужесточённым порогом 0.85 — один минорный fail тоже даёт не-ок."""
+async def test_one_fail_lowers_score_below_threshold(monkeypatch):
+    """Только atmosphere fail → score=0.85 < порога 1.0 → ok=False.
+
+    20.09 v3: при пороге 1.0 один любой fail = reshoot. Раньше (0.85)
+    этот случай проходил на грани — теперь ужесточено.
+    """
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok(),
         "brand": _ok(),
@@ -122,10 +125,10 @@ async def test_one_fail_lowers_score(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="уютный вечер", requires_brand=True,
     )
-    # Один провал = потеря 15% → score ≈ 0.85, но порог 0.85 — это не строго >=
-    # и в среднем даст ok=False. Проверяем инвариант score, не ok.
     assert report.score == pytest.approx(0.85, abs=0.05)
+    assert report.ok is False  # 0.85 < 1.0
     assert len(report.failed_checks) == 1
+    assert report.recommended_nudge != ""
 
 
 @pytest.mark.asyncio
@@ -254,7 +257,10 @@ async def test_issues_format(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_review_and_maybe_nudge_wrapper(monkeypatch):
-    """Обёртка возвращает (ok, nudge) — удобно для pipeline."""
+    """Обёртка возвращает (ok, nudge) — удобно для pipeline.
+
+    20.09 v3: при пороге 1.0 один минорный fail → ok=False, nudge заполнен.
+    """
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok(),
         "brand": _ok(),
@@ -266,8 +272,8 @@ async def test_review_and_maybe_nudge_wrapper(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="уютный вечер", requires_brand=True,
     )
-    assert ok is True  # один минорный fail не роняет ниже порога
-    assert nudge == ""
+    assert ok is False
+    assert "mood mismatch" in nudge
 
 
 @pytest.mark.asyncio
@@ -336,10 +342,9 @@ async def test_hard_fail_on_brand(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_minor_fail_alone_below_threshold(monkeypatch):
-    """Только quality fail при пороге 0.85 → score=0.85 (на грани) — может пройти или нет.
+    """Только quality fail → score=0.85, порог 1.0 → ok=False.
 
-    Проверяем инвариант: даже если score==0.85 ровно, при >= пороге — ok=True.
-    При пороге 0.85 и score ровно 0.85 — должно быть ok=True (>=).
+    20.09 v3: порог 1.0 ловит любой одиночный fail.
     """
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok(),
@@ -352,9 +357,8 @@ async def test_minor_fail_alone_below_threshold(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="премиум-атмосфера", requires_brand=True,
     )
-    # score = 0.85 ровно, порог = 0.85 → ok=True (>= включительно)
     assert report.score == pytest.approx(0.85, abs=0.05)
-    assert report.ok is True
+    assert report.ok is False  # 0.85 < 1.0
 
 
 @pytest.mark.asyncio

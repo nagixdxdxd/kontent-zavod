@@ -80,10 +80,11 @@ class Settings(BaseSettings):
     # промптом (max scene_reviewer_max_attempts попыток). Гибрид моделей:
     # лёгкие проверки (атмосфера, качество) идут на Flash, тяжёлые
     # (соответствие, логика, бренд) — на Sonnet 5.
-    # 20.09: ужесточены проверки — min_score 0.75 → 0.85, hard-fail на
+    # 20.09: ужесточены проверки — min_score 0.75 → 0.85 → 1.0, hard-fail на
     # критичных (matches_speech/brand), промпты трактуют сомнение как брак.
+    # 1.0 = кадр должен пройти ВСЕ проверки идеально; любой fail = reshoot.
     scene_reviewer_enabled: bool = True
-    scene_reviewer_min_score: float = 0.85
+    scene_reviewer_min_score: float = 1.0
     scene_reviewer_max_attempts: int = 2
     scene_reviewer_flash_model: str = "google/gemini-2.5-flash"
     scene_reviewer_smart_model: str = "anthropic/claude-sonnet-5"
