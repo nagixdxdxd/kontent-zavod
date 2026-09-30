@@ -114,3 +114,61 @@ def test_jar_check_judges_only_what_the_angle_shows() -> None:
     assert "по НОЖКЕ" in _AUTH_QUESTION
     # Строгость к чужому предмету остаётся.
     assert "он не наш" in _AUTH_QUESTION
+
+
+def test_image_retries_the_same_provider_before_giving_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Транзиентный сбой провайдера не должен ронять прогон.
+
+    30.09: Higgsfield разово ответил «unknown model "nano_banana_pro"» — модель
+    жива, проверено прямым вызовом. Запасного провайдера не было (Replicate
+    пуст), и задача упала целиком, потеряв половину снятого ролика.
+    """
+    import asyncio
+
+    from app.integrations import media
+
+    calls = {"n": 0}
+
+    async def flaky(prompt, *, aspect="16:9", refs=None):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError('unknown model "nano_banana_pro"')
+        return b"frame-bytes"
+
+    monkeypatch.setitem(media._PROVIDERS, "higgsfield", (flaky, None))
+    monkeypatch.setattr(media.settings, "media_provider", "higgsfield")
+    monkeypatch.setattr(media.settings, "media_fallback", False)
+    # Паузу между повторами обнуляем. Патчить media.asyncio нельзя — это сам
+    # модуль asyncio, и подмена sleep уходит в бесконечную рекурсию.
+    async def no_wait(_seconds):
+        return None
+    monkeypatch.setattr(media, "asyncio", type("_", (), {"sleep": staticmethod(no_wait),
+                                                        "Semaphore": asyncio.Semaphore}))
+
+    assert asyncio.run(media.image("промпт")) == b"frame-bytes"
+    assert calls["n"] == 3, "повтор у того же провайдера"
+
+
+def test_no_credits_does_not_burn_the_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Отказ по деньгам повтором не лечится — не тратим попытки впустую."""
+    import asyncio
+
+    from app.integrations import media
+
+    calls = {"n": 0}
+
+    async def broke(prompt, *, aspect="16:9", refs=None):
+        calls["n"] += 1
+        raise RuntimeError("402 Insufficient credit")
+
+    async def no_recovery(*a, **kw):
+        return None
+
+    monkeypatch.setitem(media._PROVIDERS, "higgsfield", (broke, None))
+    monkeypatch.setattr(media.settings, "media_provider", "higgsfield")
+    monkeypatch.setattr(media.settings, "media_fallback", False)
+    monkeypatch.setattr(media, "recover_credits", no_recovery)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(media.image("промпт"))
+    assert calls["n"] == 1, "по деньгам повторять нечего"

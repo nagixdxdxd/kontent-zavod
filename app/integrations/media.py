@@ -256,29 +256,48 @@ async def preflight(need_credits: float, *, what: str = "съёмку") -> str:
     return ""
 
 
+# Сколько раз повторить у ОДНОГО провайдера, прежде чем уйти к следующему (или
+# сдаться, если запасного нет). 30.09: Higgsfield разово ответил «unknown model
+# "nano_banana_pro"» — модель при этом жива, проверено прямым вызовом; сбой был
+# транзиентный. Замены провайдера не было (Replicate пуст), и задача упала
+# целиком, потеряв половину снятого ролика. Одна картинка стоит 2 кредита,
+# оживлённый план — 20, поэтому повтор несравнимо дешевле потери прогона.
+_SAME_PROVIDER_TRIES = 3
+
+
 async def image(prompt: str, *, aspect: str = "16:9", refs: list[bytes] | None = None) -> bytes:
     last: Exception | None = None
     for name in _order():
-        try:
-            async with _IMAGE:
-                return await _PROVIDERS[name][0](prompt, aspect=aspect, refs=refs)
-        except Exception as exc:  # noqa: BLE001 — падение провайдера не должно ронять ролик
-            last = exc
-            logger.warning("media: кадр у {} не вышел — {}", name, str(exc)[:160])
-            if name == "higgsfield" and _looks_like_no_credits(exc):
+        for attempt in range(1, _SAME_PROVIDER_TRIES + 1):
+            try:
+                async with _IMAGE:
+                    return await _PROVIDERS[name][0](prompt, aspect=aspect, refs=refs)
+            except Exception as exc:  # noqa: BLE001 — падение провайдера не должно ронять ролик
+                last = exc
+                logger.warning("media: кадр у {} не вышел ({}/{}) — {}",
+                               name, attempt, _SAME_PROVIDER_TRIES, str(exc)[:160])
+                if not _looks_like_no_credits(exc):
+                    # Транзиентный сбой: повторяем у того же провайдера.
+                    if attempt < _SAME_PROVIDER_TRIES:
+                        await asyncio.sleep(2.0 * attempt)
+                        continue
+                    break
+                if name != "higgsfield":
+                    break
                 # Деньги кончились посреди съёмки: preflight считал смету на
                 # старте, но параллельные задачи едят тот же счёт. Дожимаем до
                 # автопополнения и повторяем, а не роняем полусобранный ролик.
                 recovered = await recover_credits(min_need=_NUDGE_FRAME_CREDITS)
-                if recovered is not None:
-                    try:
-                        async with _IMAGE:
-                            return await higgsfield_mcp.image(prompt, aspect=aspect, refs=refs)
-                    except Exception as retry_exc:  # noqa: BLE001
-                        last = retry_exc
-                        logger.warning(
-                            "media: кадр после автопополнения не вышел — {}", str(retry_exc)[:160]
-                        )
+                if recovered is None:
+                    break
+                try:
+                    async with _IMAGE:
+                        return await higgsfield_mcp.image(prompt, aspect=aspect, refs=refs)
+                except Exception as retry_exc:  # noqa: BLE001
+                    last = retry_exc
+                    logger.warning("media: кадр после автопополнения не вышел — {}",
+                                   str(retry_exc)[:160])
+                    break
     raise RuntimeError(f"кадр не получен ни у одного провайдера: {last}")
 
 
