@@ -285,6 +285,13 @@ _HOOKAH_RIGHT = ("Any hookah in the frame is a single tall hookah, already fully
                  "on it, the dark ceramic bowl sitting on the very top of the shaft far above "
                  "the glass, and a long hose hanging loosely at the side. The bowl holds only "
                  "tobacco with nothing on top of it.")
+# Банка в кадре НАЗВАНА, а не просто «план товарный». Флаг `jar` отвечает за
+# два разных вопроса: слать ли фотографии продукции (да, на любом товарном
+# плане) и дописывать ли описание банки (только если она в кадре есть).
+# 30.09: в план с тремя чашами дописывалось «The product is a SMALL 20-gram
+# GLASS jar…», промпт сам себе противоречил, и модель рисовала вместо чаш
+# мундштуки — проверка потом не находила ни банки, ни чаши.
+_JAR_WORD = re.compile(r"\bjars?\b", re.IGNORECASE)
 _HAND = re.compile(r"\b(hand|hands|fingers?|palm|thumb|wrist)\b", re.IGNORECASE)
 _HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand with short "
              "clean nails and a plain black shirt cuff, with no rings, no watch and no "
@@ -529,7 +536,7 @@ def _frame(shot: Shot) -> Frame:
     # Смотрим на задание сценариста ДО наших дописок: в них самих есть слово
     # «hookah» («hookah bowl», «hookah things»), и кальян приписывался всем.
     hookah = bool(_HOOKAH_OBJECT.search(look))
-    if jar:
+    if jar and _JAR_WORD.search(look):
         look = f"{look} {_JAR} {_JAR_WITH_MAN if person else _JAR_HERO}"
     if _MONEY.search(look):
         logger.info("story: план {} — убираю купюры из кадра", shot.idx)

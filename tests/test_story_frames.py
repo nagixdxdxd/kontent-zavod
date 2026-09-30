@@ -542,3 +542,24 @@ def test_background_bowl_is_not_held_to_the_top_down_rule() -> None:
         "A wide view of a dark wood table: on the left a bowl with a small pinch, "
         "on the right a bowl with a heaped mound of ordinary tobacco."))
     assert "raised gold rosette" in compare.look
+
+
+def test_jar_description_only_when_the_jar_is_in_frame() -> None:
+    """План с одними чашами не должен получать описание БАНКИ.
+
+    Флаг `product` отвечает за два разных вопроса: слать ли фотографии
+    продукции (да, на любом товарном плане) и дописывать ли описание банки
+    (только если она в кадре названа). 30.09 в план с тремя чашами
+    дописывалось «The product is a SMALL 20-gram GLASS jar…» — промпт спорил
+    сам с собой, модель рисовала мундштуки, а проверка не находила ни банки,
+    ни чаши.
+    """
+    bowls = _frame(_shot(
+        "Three identical empty matte black ceramic bowls standing in a row on a "
+        "dark surface.", product=True))
+    assert bowls.jar, "план товарный — фотографии продукции нужны"
+    assert story._JAR not in bowls.look, "но описание банки здесь лишнее"
+
+    with_jar = _frame(_shot(
+        "A single glass jar of tobacco on a dark wooden table.", product=True))
+    assert story._JAR in with_jar.look
