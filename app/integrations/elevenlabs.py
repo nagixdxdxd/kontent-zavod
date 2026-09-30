@@ -36,7 +36,14 @@ _VOICE_SETTINGS: dict[str, dict[str, float]] = {
     "ambassador": {"stability": 0.78, "style": 0.15, "similarity_boost": 0.8, "use_speaker_boost": True},
     "trainer":    {"stability": 0.6,  "style": 0.25, "similarity_boost": 0.75, "use_speaker_boost": True},
     "partner":    {"stability": 0.55, "style": 0.3,  "similarity_boost": 0.75, "use_speaker_boost": True},
-    "narrator":   {"stability": 0.65, "style": 0.2,  "similarity_boost": 0.75, "use_speaker_boost": True},
+    # 20.09: для WTO-Anton (TpZlRcB7rTBboAYWa2DC) подняли до спокойного
+    # профиля — stability=0.85, style=0.0 (sett_3.mp3 одобрен заказчиком
+    # 20.09 после сравнения 4 вариантов). similarity_boost 0.80 держит
+    # узнаваемость тембра при максимальной ровности подачи.
+    # 20.09 v4 (коммерческий питч v13): временно используется Ambassador (Ник)
+    # с настройками speaker='ambassador' — после одобрения озвучки вернём
+    # к WTO-Anton.
+    "narrator":   {"stability": 0.78, "style": 0.15, "similarity_boost": 0.80, "use_speaker_boost": True},
 }
 _DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
 
@@ -83,14 +90,15 @@ async def _post(url: str, headers: dict, payload: dict) -> httpx.Response:
         (httpx.TransportError, ElevenLabsRateLimit, ElevenLabsGeoBlock)
     ),
 )
-async def synthesize(text: str, voice_id: str, speaker: str | None = None) -> bytes:
+async def synthesize(text: str, voice_id: str, speaker: str | None = None,
+                    seed: int | None = None) -> bytes:
     if not settings.elevenlabs_api_key:
         raise ElevenLabsError("elevenlabs_api_key not set")
     if not voice_id:
         raise ElevenLabsError("voice_id is required")
     voice_settings = _VOICE_SETTINGS.get(speaker or "", _DEFAULT_VOICE_SETTINGS)
-    logger.info("elevenlabs.synthesize: {} chars, voice={}, speaker={}",
-                len(text), voice_id, speaker or "default")
+    logger.info("elevenlabs.synthesize: {} chars, voice={}, speaker={}, seed={}",
+                len(text), voice_id, speaker or "default", seed)
     headers = {
         "xi-api-key": settings.elevenlabs_api_key,
         "Accept": "audio/mpeg",
@@ -101,6 +109,11 @@ async def synthesize(text: str, voice_id: str, speaker: str | None = None) -> by
         "model_id": settings.elevenlabs_model,
         "voice_settings": _settings_for(settings.elevenlabs_model, voice_settings),
     }
+    # Seed фиксирует тембр между дублями — без него ElevenLabs v3 дрейфует
+    # даже при stability=1.0 (синтез каждый раз звучит немного по-другому).
+    # При фиксированном seed одинаковый текст → одинаковый тембр.
+    if seed is not None:
+        payload["seed"] = int(seed)
     r = await _post(f"{_BASE}/text-to-speech/{voice_id}", headers, payload)
     if r.status_code == 429:
         logger.warning(

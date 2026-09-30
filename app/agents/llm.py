@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 from typing import Sequence
 
 from loguru import logger
@@ -19,6 +20,59 @@ _client = AsyncOpenAI(
 )
 
 _MAX_RETRIES = 3
+
+# Сколько запросов с картинками держим в воздухе одновременно. У счёта
+# OpenRouter есть in-flight-бюджет: замер 28.09 пустил 12 параллельных проверок
+# (2 кандидата × 6 проверок) и получил `402 in_flight_budget_exhausted` — при
+# годных кадрах. Для ворот это худший вид отказа: проверка не состоялась, а
+# кадр из-за неё заблокирован. Лимит дешевле, чем повторы.
+_IMAGES = asyncio.Semaphore(max(1, settings.vlm_max_parallel))
+
+# Потолок ожидания по просьбе сервера. Сервер в 402/429 присылает
+# `Retry-After` (в замере — 120 с), а повтор спал 1 и 2 секунды, то есть все
+# три попытки укладывались в три секунды и били в ту же стену.
+_RETRY_AFTER_CAP = 120.0
+
+
+# Отказы, которые повтором не лечатся: они про остаток на счету, а не про
+# темп. Замер 29.09 при пустом счёте: `Prompt tokens limit exceeded: 2028 >
+# 1694 (limit_source: openrouter_credits)` и «This request's maximum cost
+# exceeds your available credits» повторялись трижды с паузой 120 с по
+# `Retry-After` — кадр 3 занял 564 с вместо 94 и всё равно упал. Ждать здесь
+# нечего: нужно пополнить счёт, и об этом надо сказать сразу.
+_NO_CREDITS = (
+    "available credits",
+    "prompt tokens limit exceeded",
+    "openrouter_credits",
+)
+
+
+def _is_out_of_credits(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(marker in text for marker in _NO_CREDITS)
+
+
+def _retry_after(exc: Exception) -> float | None:
+    """Сколько сервер просит подождать, в секундах. None — не просил."""
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    raw = None
+    if headers is not None:
+        try:
+            raw = headers.get("retry-after") or headers.get("Retry-After")
+        except Exception:  # noqa: BLE001 — заголовки бывают чем угодно
+            raw = None
+    if raw is None:
+        # Тело ошибки OpenRouter несёт заголовки внутри metadata, и до самого
+        # `response` они не доходят — берём из текста.
+        match = re.search(r"'Retry-After':\s*'?(\d+)'?", str(exc))
+        raw = match.group(1) if match else None
+    if raw is None:
+        return None
+    try:
+        return min(float(raw), _RETRY_AFTER_CAP)
+    except (TypeError, ValueError):
+        return None
 
 
 def build_extra_body(user_extra_body: dict | None = None) -> dict | None:
@@ -137,7 +191,8 @@ async def complete_with_images(
             if req_extra:
                 kwargs["extra_body"] = req_extra
 
-            resp = await _client.chat.completions.create(**kwargs)
+            async with _IMAGES:
+                resp = await _client.chat.completions.create(**kwargs)
 
             if not resp.choices:
                 error = getattr(resp, "error", None) or {}
@@ -167,12 +222,21 @@ async def complete_with_images(
 
         except Exception as exc:
             last_err = exc
+            if _is_out_of_credits(exc):
+                logger.error(
+                    "llm.complete_with_images: на счету OpenRouter нет денег "
+                    "({}) — повторы не помогут, пополните счёт", str(exc)[:200],
+                )
+                raise
             if attempt < retries:
+                # Если сервер сказал, когда возвращаться, — слушаем его, а не
+                # свою лестницу 1-2-3 секунды.
+                delay = _retry_after(exc) or 1.0 * attempt
                 logger.warning(
                     "llm.complete_with_images: ошибка LLM (попытка {}/{}): {} — повтор через {:.1f}с",
-                    attempt, retries, exc, 1.0 * attempt,
+                    attempt, retries, exc, delay,
                 )
-                await asyncio.sleep(1.0 * attempt)
+                await asyncio.sleep(delay)
 
     if last_err is not None:
         raise last_err

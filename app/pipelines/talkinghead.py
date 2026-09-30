@@ -22,7 +22,7 @@ from app.agents.monologue import make_monologue
 from app.config import settings
 from app.db.models import Asset, AssetKind, Scene, SceneStatus, Task, TaskStatus
 from app.db.session import get_session
-from app.integrations import elevenlabs, whisper
+from app.integrations import elevenlabs, whisper, yandex_speechkit
 from app.integrations.higgsfield import (
     _download_url,
     _round_duration,
@@ -103,9 +103,16 @@ async def _speak_all(
         for idx, line in enumerate(lines):
             mp3 = work / f"voice{idx:02d}.mp3"
             if not mp3.exists():
-                mp3.write_bytes(await elevenlabs.synthesize(
-                    line, voice_id, speaker=settings.talkinghead_speaker
-                ))
+                if settings.yandex_speechkit_api_key and settings.yandex_speechkit_folder_id:
+                    # ElevenLabs voice_id невалиден для Yandex; передаём None.
+                    audio = await yandex_speechkit.synthesize(
+                        line, None, speaker=settings.talkinghead_speaker,
+                    )
+                else:
+                    audio = await elevenlabs.synthesize(
+                        line, voice_id, speaker=settings.talkinghead_speaker,
+                    )
+                mp3.write_bytes(audio)
             total = (await ffmpeg.probe(mp3)).duration_sec
             durations[idx] = total
             key = f"tasks/{task_id}/voice_{idx}.mp3"

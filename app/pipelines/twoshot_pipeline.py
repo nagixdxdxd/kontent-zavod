@@ -22,7 +22,7 @@ from loguru import logger
 from app.config import settings
 from app.db.models import Asset, AssetKind, Task, TaskStatus
 from app.db.session import get_session
-from app.integrations import elevenlabs, twoshot
+from app.integrations import elevenlabs, twoshot, yandex_speechkit
 from app.pipelines.steps import (
     step_mark_review,
     step_storyboard,
@@ -143,7 +143,15 @@ async def run_twoshot_pipeline(task_id: int) -> None:
                 logger.warning("twoshot_pipeline: no voice for {!r}, skipping scene {}",
                                sp.speaker, sp.idx)
                 continue
-            mp3 = await elevenlabs.synthesize(sp.speech, voice_id, speaker=sp.speaker)
+            if settings.yandex_speechkit_api_key and settings.yandex_speechkit_folder_id:
+                # ElevenLabs voice_id невалиден для Yandex; передаём None.
+                mp3 = await yandex_speechkit.synthesize(
+                    sp.speech, None, speaker=sp.speaker,
+                )
+            else:
+                mp3 = await elevenlabs.synthesize(
+                    sp.speech, voice_id, speaker=sp.speaker,
+                )
             turns.append((side, _mp3_to_wav(mp3)))
 
         if not turns:

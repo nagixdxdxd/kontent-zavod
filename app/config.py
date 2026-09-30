@@ -48,12 +48,107 @@ class Settings(BaseSettings):
     scriptwriter_model: str = "anthropic/claude-sonnet-4.5"
 
     elevenlabs_api_key: str = ""
+
+    # 20.09: выбор TTS-провайдера для `voice.speak`. По умолчанию —
+    # elevenlabs (исторический). OpenAI gpt-4o-mini-tts включается через
+    # TTS_PROVIDER=openai в .env — для русского даёт стабильные ударения,
+    # если слова уже размечены через stress.py + переданы instructions
+    # (`openai_tts_instructions`).
+    tts_provider: str = "elevenlabs"  # "elevenlabs" | "openai"
+    # Голос и модель OpenAI TTS (используются, если TTS_PROVIDER=openai).
+    # 20.09 v13: голос echo одобрен заказчиком — ровный, без театральности.
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    openai_tts_voice: str = "echo"
+    # Инструкции модели про ударения. Если пусто — openai_tts берёт
+    # встроенный DEFAULT_INSTRUCTIONS.
+    openai_tts_instructions: str = ""
+
     # Расстановка ударений (U+0301) в тексте перед синтезом — app/stress.py.
     # Заказчик 20.08: «нужно поработать с ударениями». Флаг — аварийный
     # выключатель, если метки вдруг начнут мешать голосу, а не помогать.
     voice_stress_marks: bool = True
     # Омографы и незнакомые слова размечает языковая модель по смыслу фразы.
     voice_stress_context: bool = True
+
+    # AI-аудит озвучки: LLM слушает синтез и ищет брак (ударения, разрывы,
+    # числа). Заказчик 17.09: «давай связку GPT как основной и GigaAM как
+    # помощник для сложных слов». Отключить, если съедает бюджет или тормозит
+    # сборку: voice_check_enabled=False → старая проверка через voice_qc.
+    voice_check_enabled: bool = True
+    # Модель аудитора. openai/gpt-audio через OpenRouter не делает inference
+    # по audio (audio_tokens растут, но ответ «начинаю анализ» без анализа).
+    # Бенчмарк 19.09 на 6 моделях Gemini через OpenRouter — лучшая:
+    # google/gemini-3.1-flash-lite (3 сек, $0.0004 за фразу, нашла баги в
+    # тесте). 2.5-flash-lite ещё дешевле ($0.0001) но пропускает проблемы.
+    # 2.5-pro/3.1-pro-preview — слишком медленные (12+ сек) для пайплайна.
+    # 20.09 v2: anthropic/claude-sonnet-5 — фоно точный, но через OpenRouter
+    # НЕ поддерживает input audio (404 "No endpoints found that support input
+    # audio"). Переключились на anthropic/claude-sonnet-4.5 — и он тоже отдаёт
+    # ровно этот 404: у Anthropic на OpenRouter нет аудио-входа ни у одной
+    # версии. Проверка молча падала на каждом дубле с 20.09, а `speak()`
+    # считал такой дубль просто «не чистым» — то есть слухового контроля не
+    # было вовсе, и брак уходил в ролик. Замер 23.09 на живом mp3:
+    # sonnet-4.5 → 404, gemini-3.1-flash-lite и gemini-2.5-flash → отвечают
+    # и верно называют ударную гласную. Возвращаемся к победителю бенчмарка
+    # 19.09. НЕ ставить сюда модель Anthropic, пока OpenRouter не откроет им
+    # input audio.
+    voice_check_model: str = "google/gemini-3.1-flash-lite"
+    # GigaAM — локальный ASR (Сбер), лучший для русской фонетики. Помогает
+    # там, где WhisperX ошибается: «полторы тысячи» → «палторы тысячи» и т.п.
+    # Если установлен (`pip install gigaam`) — включается автоматически.
+    voice_check_gigam: bool = False  # auto-detect при первом импорте
+    # Сколько попыток синтеза делать после плохого аудита, прежде чем сдаться.
+    voice_check_max_attempts: int = 5
+    # Наружу выходит только дубль, прошедший все блокирующие проверки; иначе
+    # `voice.NotClean`. Включено 26.09 по решению заказчика («мне нужно 100»).
+    # Разница принципиальная: при False функция возвращает лучший-из-плохих, и
+    # брак уходит в ролик молча, сколько бы проверок мы ни добавили. При True
+    # кадр либо чистый, либо задача падает с описанием, что именно не так.
+    # Запас по попыткам обязателен: замер 26.09 на сценарии v13 — кадру 7
+    # понадобилось 8 дублей, при лимите 4 он бы не прошёл вовсе, и строгие
+    # ворота из гарантии превратились бы в блокировку.
+    voice_strict: bool = True
+    # --- Scene Reviewer (визуальный QC кадров story-ролика) ---
+    # Real-time проверка готовых кадров через VLM после генерации. Если оценка
+    # ниже scene_reviewer_min_score — pipeline переснимает кадр с уточнённым
+    # промптом (max scene_reviewer_max_attempts попыток). Гибрид моделей:
+    # лёгкие проверки (атмосфера, качество) идут на Flash, тяжёлые
+    # (соответствие, логика, бренд) — на Sonnet 5.
+    # 20.09: ужесточены проверки — min_score 0.75 → 0.85 → 1.0, hard-fail на
+    # критичных (matches_speech/brand), промпты трактуют сомнение как брак.
+    # 1.0 = кадр должен пройти ВСЕ проверки идеально; любой fail = reshoot.
+    scene_reviewer_enabled: bool = True
+    scene_reviewer_min_score: float = 1.0
+    scene_reviewer_max_attempts: int = 2
+    scene_reviewer_flash_model: str = "google/gemini-2.5-flash"
+    scene_reviewer_smart_model: str = "anthropic/claude-sonnet-5"
+    # Если хоть одна из этих проверок упала — кадр автоматически брак,
+    # независимо от общего score. Список имён проверок (matches_speech/brand).
+    scene_reviewer_hard_fail: tuple[str, ...] = (
+        "matches_speech", "brand", "jar_authentic",
+    )
+    # Best-of-N (20.09 v4): генерируем N кадров параллельно, выбираем лучший
+    # через scene_reviewer. 1 = старое поведение (один кадр). 2 = две попытки
+    # в один заход. Стоит ×N кредитов, но резко снижает брак в первой попытке.
+    scene_reviewer_best_of_n: int = 2
+    # Кадр, не прошедший проверки, НЕ попадает в ролик: переснимаем до
+    # правильного, а если за `scene_reviewer_max_attempts` не вышло — задача
+    # падает с `scene_reviewer.FrameNotClean`. Включено 28.09 по решению
+    # заказчика. Смысл тот же, что у `voice_strict`: пока pipeline писал «беру
+    # лучший из N», брак уезжал в ролик молча, сколько бы проверок мы ни
+    # добавили.
+    #
+    # Лимит попыток — не про терпение, а про деньги: при `best_of_n = 2` это
+    # до 20 картинок на один кадр. Упёрлись в лимит — значит промпт кадра
+    # неудачный, и добавлять попытки бессмысленно, надо править промпт.
+    visual_strict: bool = True
+    # Сколько запросов с картинками к VLM держим в воздухе одновременно.
+    # Ворота шлют проверки пачкой: `best_of_n` кандидатов × 6 проверок, и на
+    # замере 28.09 двенадцать параллельных запросов упёрлись в in-flight-бюджет
+    # счёта OpenRouter (`402 in_flight_budget_exhausted`) — проверки не
+    # состоялись, и годные кадры оказались заблокированы. 4 проходит без
+    # отказов; поднимать стоит только вместе с бюджетом счёта.
+    vlm_max_parallel: int = 4
     # Route ONLY ElevenLabs through this proxy (http/https/socks5 URL). Needed
     # because ElevenLabs geo-blocks the Timeweb ASN; everything else reaches its
     # APIs directly. Empty = direct connection (no proxy).
@@ -330,7 +425,10 @@ class Settings(BaseSettings):
     # живёт только в аккаунте ElevenLabs, поэтому озвучка идёт напрямую.
     # 25.08: клонирован из ролика заказчика Wotx_1.1 «Награды и ключевые
     # клиенты» (был Artem 0BcDz9UPwL3MpsnTeUlO — остался в аккаунте ElevenLabs).
-    story_voice_id: str = "SjKr3rck4IUb2jrMQdC8"
+    # 19.09: SjKr3rck4IUb2jrMQdC8 отброшен как «грубый»; закреплён WTO-Anton
+    # (TpZlRcB7rTBboAYWa2DC) — calm, friendly, cozy, soft warm. Тестировался на
+    # eleven_turbo_v2_5 + seed=42 + stability=0.5.
+    story_voice_id: str = "TpZlRcB7rTBboAYWa2DC"
     # Kling берёт 5 или 10 секунд; 10 — потолок одного плана.
     story_shot_max_sec: float = 10.0
     story_shot_min_sec: float = 2.5
