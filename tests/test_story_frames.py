@@ -563,3 +563,20 @@ def test_jar_description_only_when_the_jar_is_in_frame() -> None:
     with_jar = _frame(_shot(
         "A single glass jar of tobacco on a dark wooden table.", product=True))
     assert story._JAR in with_jar.look
+
+
+def test_negated_hookah_does_not_summon_the_hookah() -> None:
+    """«Кальяна не надо» не должно дописывать описание кальяна.
+
+    Замер 01.10, кадр 8: в задании стояло «no assembled hookah, no hose, no
+    glass base», правило видело слово «hookah» и дописывало полное описание
+    собранного кальяна — модель его послушно рисовала. Тот же класс, что уже
+    описан про «gesture»: слово цепляется независимо от отрицания.
+    """
+    forbidden = _frame(_shot(
+        "A jar beside a bowl on a dark table. No assembled hookah, no hose, "
+        "no glass base."))
+    assert story._HOOKAH_RIGHT not in forbidden.look
+
+    asked = _frame(_shot("A tall assembled hookah stands on the table."))
+    assert story._HOOKAH_RIGHT in asked.look

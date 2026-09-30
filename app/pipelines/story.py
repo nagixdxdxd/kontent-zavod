@@ -279,6 +279,8 @@ _HOOKAH_OBJECT = re.compile(
 # Заказчик 12.09 по уроку 59, 1:00: «табак сразу над колбой» — модель рисовала
 # чашу прямо на колбе, без шахты. Высоту шахты и поднос называем прямо, а про
 # жар говорим только «на чаше ничего нет»: слово «угли» модель рисует углями.
+# Отрицание перед словом: «no …», «never …», «without …», «not a …».
+_NEGATED = re.compile(r"\b(no|never|without|not)\b[^.;]*$", re.IGNORECASE)
 _HOOKAH_RIGHT = ("Any hookah in the frame is a single tall hookah, already fully assembled "
                  "and standing still on its own: a clear glass base at the bottom, a slim "
                  "dark metal shaft rising well above the base with a small round metal tray "
@@ -535,7 +537,14 @@ def _frame(shot: Shot) -> Frame:
         look, motion = " ".join(alone), still_moving or _DEFAULT_MOTION
     # Смотрим на задание сценариста ДО наших дописок: в них самих есть слово
     # «hookah» («hookah bowl», «hookah things»), и кальян приписывался всем.
-    hookah = bool(_HOOKAH_OBJECT.search(look))
+    #
+    # Отрицание тоже не считается упоминанием: «no assembled hookah, no hose»
+    # значит «кальяна не надо», а правило видело слово и дописывало полное
+    # описание собранного кальяна — модель его послушно рисовала (замер
+    # 01.10, кадр 8: «чаша на высокой ножке и развёрнутая лаунж-зона вместо
+    # двух предметов»). Тот же класс, что описан выше про «gesture».
+    hookah = any(m for m in _HOOKAH_OBJECT.finditer(look)
+                 if not _NEGATED.search(look[max(0, m.start() - 24):m.start()]))
     if jar and _JAR_WORD.search(look):
         look = f"{look} {_JAR} {_JAR_WITH_MAN if person else _JAR_HERO}"
     if _MONEY.search(look):
