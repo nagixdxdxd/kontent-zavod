@@ -580,9 +580,17 @@ def test_matches_speech_judges_measurable_claims() -> None:
     промпте были: правило `_MANY` вырезало из него стопки чаш, оставив хвост
     фразы про коробки вокруг полки.
     """
-    from app.visual_qc import _MATCH_SPEECH_QUESTION
-    assert "ИЗМЕРИМЫЙ довод" in _MATCH_SPEECH_QUESTION
-    assert "две стопки" in _MATCH_SPEECH_QUESTION
-    assert "коробки, полка, интерьер" in _MATCH_SPEECH_QUESTION
+    from app.visual_qc import (
+        _MATCH_SPEECH_QUESTION, _MEASURABLE_STRICT, _MEASURABLE_WITH_TITLES,
+    )
+    # Правило живёт в двух редакциях и подставляется в вопрос при вызове.
+    assert "{measurable}" in _MATCH_SPEECH_QUESTION
+    assert "ИЗМЕРИМЫЙ довод" in _MEASURABLE_STRICT
+    assert "две стопки" in _MEASURABLE_STRICT
+    assert "коробки, полка, интерьер" in _MEASURABLE_STRICT
+    # Со слоем надписей число рисует графика поверх кадра, и требовать его от
+    # самого кадра нельзя — но противоречить доводу кадр по-прежнему не вправе.
+    assert "НЕ обязан" in _MEASURABLE_WITH_TITLES
+    assert "НЕ ПРОТИВОРЕЧИТ" in _MEASURABLE_WITH_TITLES
     # Смягчение для абстрактных кадров остаётся, но теперь с оговоркой.
     assert "речь в этом месте не приводит измеримый довод" in _MATCH_SPEECH_QUESTION

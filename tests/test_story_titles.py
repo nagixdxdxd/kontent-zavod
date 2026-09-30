@@ -75,3 +75,23 @@ def test_story_uses_its_own_scene_ceiling() -> None:
     assert any(i.code == "E006" for i in storyboard_lint.lint(scenes).issues)
     ok = storyboard_lint.lint(scenes, max_scenes=24)
     assert not any(i.code == "E006" for i in ok.issues)
+
+
+def test_measurable_rule_softens_with_the_titles_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Со слоем надписей кадр не обязан рисовать само число.
+
+    Правило проверки требовало показать измеримый довод «двумя предметами,
+    весами или написанным числом». С 30.09 писать числа в кадре сценаристу
+    запрещено, а рецензент судит голый кадр и про плашку поверх не знает —
+    кадр 1 упал со счётом 0.17 за то, что «нет весов, чисел или наглядного
+    сопоставления». Требование к самим числам снимается, запрет противоречить
+    доводу остаётся.
+    """
+    from app import visual_qc
+
+    monkeypatch.setattr(visual_qc.settings, "story_titles", True)
+    soft = visual_qc._MEASURABLE_WITH_TITLES
+    assert "НЕ обязан" in soft and "не противоречит" in soft.lower()
+
+    strict = visual_qc._MEASURABLE_STRICT
+    assert "написанное число" in strict, "без слоя надписей правило прежнее"
