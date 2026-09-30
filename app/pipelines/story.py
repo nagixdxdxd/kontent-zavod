@@ -367,22 +367,40 @@ _DEFAULT_MOTION = ("A person in the frame quietly finishes what he is doing — 
 # так модель кадра, чтобы показать табак; «стоит донышком вниз» не помогло
 # (пересъём 12.09), поэтому говорим и про ракурс. Модель кадра, в отличие от
 # видео-модели, запрет понимает.
+# Чаша как ПРЕДМЕТ плана: вид сверху, восемь грамм, золотая розетка в центре.
+# Заказчик 30.09 по пробе: «он должен вокруг забивать, а не вовнутрь».
 _EIGHT_GRAMS = ("Any hookah bowl in the frame stands upright with its gold base flat on "
                 "the table and its opening facing up; it is never tipped over or lying "
                 "on its side. To show the tobacco inside, the camera looks down into the "
                 "bowl from above. The bowl holds only a small 8-gram portion: a thin "
                 "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
                 "all around it. "
-                # Заказчик 30.09 по пробе LoRA: «он должен вокруг забивать, а не
-                # вовнутрь». На чаше ВТО в середине дна стоит золотая розетка с
-                # открытым отверстием (снято: cam1/C0389, C0388), табак лежит
-                # кольцом в жёлобе вокруг неё. Модель насыпала кучу в центр,
-                # потому что про сам центр здесь не было сказано ничего.
                 "At the centre of the bowl floor stands a raised gold rosette with an "
-                "open hole in its middle. The tobacco fills the whole ring-shaped trough "
+                "open hole in its middle. The tobacco fills the ring-shaped trough "
                 "around that rosette, from its gold edge outwards; only the gold "
                 "rosette and its open hole stay clear of tobacco, standing proud at the "
                 "centre and fully visible from above.")
+
+# Чаша ФОНОМ: стоит на столе, к делу плана отношения не имеет. Полное описание
+# сюда ставить нельзя — 30.09 прогон встал на кадре 0: диктор говорил про
+# расчёт прибыли, чаша стояла фоном, а рецензент требовал вид сверху с
+# золотой розеткой, которого сцена и не должна показывать (score 0.30).
+# Защита от горы табака остаётся, геометрия — нет.
+_BOWL_BACKGROUND = ("Any hookah bowl in the frame stands upright with its opening facing "
+                    "up, never tipped over; it holds only a thin airy layer of tobacco "
+                    "below the rim, never a heaped mound.")
+
+# Чаша считается предметом плана, если её забивают, снимают крупно или сверху,
+# либо речь идёт о количестве табака в ней. Судим по ИСХОДНОМУ заданию: к
+# моменту проверки из него уже вычеркнуты и гора табака, и лишние чаши, и по
+# остаткам предмет плана не опознать.
+_BOWL_SUBJECT = re.compile(
+    r"\b(top[- ]down|from above|overhead|close[- ]up|macro)\b", re.IGNORECASE)
+
+
+def _bowl_is_subject(raw: str) -> bool:
+    return bool(_BOWL_SUBJECT.search(raw) or _WRONG_PACKING.search(raw)
+                or _HEAP.search(raw))
 
 
 def _drop_sentences(text: str, bad: re.Pattern[str]) -> str:
@@ -433,6 +451,8 @@ def _detect_genre(text: str) -> str:
 def _frame(shot: Shot) -> Frame:
     """Задание сценариста → то, что уходит модели. Без сети, чтобы проверять тестами."""
     look, motion = shot.image, shot.motion
+    # Исходное задание до всех правок — по нему решаем, о чём план на самом деле.
+    raw = f"{shot.image} {shot.motion}"
     jar = shot.product or bool(_WRONG_TIN.search(look))
     if _WRONG_TIN.search(look):
         logger.info("story: план {} — правлю жестянку на банку", shot.idx)
@@ -519,7 +539,7 @@ def _frame(shot: Shot) -> Frame:
     elif _HAND.search(look):
         look = f"{look} {_HIS_HAND}"
     if _BOWL.search(look):
-        look = f"{look} {_EIGHT_GRAMS}"
+        look = f"{look} {_EIGHT_GRAMS if _bowl_is_subject(raw) else _BOWL_BACKGROUND}"
     if hookah:
         look = f"{look} {_HOOKAH_RIGHT}"
     if _SPLIT.search(look):

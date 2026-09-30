@@ -516,3 +516,29 @@ def test_tobacco_rings_the_gold_centre_of_the_bowl() -> None:
     assert "from its gold edge outwards" in frame.look
     assert "stay clear of tobacco" in frame.look
     assert "nothing laid over the gold centre" in frame.motion
+
+
+def test_background_bowl_is_not_held_to_the_top_down_rule() -> None:
+    """Чаша фоном не обязана показывать вид сверху с золотой розеткой.
+
+    30.09 прогон встал на кадре 0: диктор говорил про расчёт прибыли, чаша
+    стояла фоном на столе, а рецензент требовал крупный план сверху с
+    розеткой — того, что сцена и не должна показывать (score 0.30, задача
+    упала). Полное описание применяется там, где чаша — предмет плана.
+    """
+    bg = _frame(_shot("A man writes in a notebook at a low table, a hookah bowl "
+                      "stands on the table beside him."))
+    assert "raised gold rosette" not in bg.look
+    assert "never a heaped mound" in bg.look, "защита от горы табака остаётся везде"
+
+    subject = _frame(_shot("Top-down view of a matte black ceramic hookah bowl."))
+    assert "raised gold rosette" in subject.look
+
+    packing = _frame(_shot("Hands packing tobacco into a black ceramic bowl."))
+    assert "raised gold rosette" in packing.look
+
+    # План-сравнение по количеству табака — тоже про чашу, хоть и общий.
+    compare = _frame(_shot(
+        "A wide view of a dark wood table: on the left a bowl with a small pinch, "
+        "on the right a bowl with a heaped mound of ordinary tobacco."))
+    assert "raised gold rosette" in compare.look
