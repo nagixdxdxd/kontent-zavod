@@ -41,9 +41,18 @@ from loguru import logger
 from app.agents import llm
 from app.config import settings
 from app.visual_qc import (
-    CheckResult, atmosphere_ok, brand_visible_ok, logic_ok,
-    matches_speech, quality_ok,
+    BRAND_ON_PACK, CheckResult, atmosphere_ok, brand_visible_ok, jar_authentic_ok, logic_ok,
+    matches_speech, numbers_shown_ok, quality_ok,
 )
+
+
+class FrameNotClean(RuntimeError):
+    """Кадр не прошёл проверки за отведённые попытки — в strict-режиме.
+
+    Отдельное исключение, а не общий RuntimeError: вызывающий должен отличать
+    «кадр не вышел» от «упал API генерации» и решать сам — дать ещё попыток,
+    поправить визуальный промпт или позвать человека.
+    """
 
 
 @dataclass
@@ -69,27 +78,60 @@ class SceneReviewReport:
     def issues(self) -> list[str]:
         return [f"{c.comment or 'fail'} [{c.model}]" for c in self.failed_checks]
 
+    @property
+    def errored_only(self) -> bool:
+        """Кадр не прошёл ТОЛЬКО потому, что проверки не отработали.
 
-# Веса проверок. Соответствие сценарию — самое важное (если объект не в кадре,
-# всё остальное не имеет смысла). Бренд — важное (если требуется). Логика —
-# среднее (один странный объект можно простить). Атмосфера и качество —
-# мягкие штрафы.
+        Разница важна для пересъёма: если к кадру есть настоящие замечания —
+        картинку надо генерировать заново. А если все падения это «ответ без
+        JSON» или «упала модель», то плохой не кадр, а проверка: перегенерация
+        сожжёт кредиты и ничего не изменит, повторять надо саму проверку.
+        """
+        bad = [c for c in self.checks if not c.passed and (c.comment or c.errored)]
+        return bool(bad) and all(c.errored for c in bad)
+
+
+# Веса проверок. ВАЖНО про их настоящую роль: при
+# `scene_reviewer_min_score = 1.0` вердикт по кадру они не решают — любая
+# проваленная проверка роняет score ниже порога, и кадр брак независимо от
+# веса. Веса работают в другом месте: `select_best_candidate` ранжирует по
+# score кандидатов best-of-N, то есть выбирает, какой из бракованных кадров
+# переснимать с nudge и какой брать при `visual_strict=False`. Плюс логи.
+# Настраивать их как «строгость» бессмысленно — строгость задаёт порог.
+#
+# Соответствие сценарию — самое важное (если объект не в кадре, всё остальное
+# не имеет смысла). Бренд — важное (если требуется). Логика — среднее (один
+# странный объект можно простить). Атмосфера и качество — мягкие штрафы.
 _WEIGHTS = {
-    "matches_speech": 0.30,
-    "brand": 0.25,
-    "atmosphere": 0.15,
-    "quality": 0.15,
-    "logic": 0.15,
+    "matches_speech": 0.24,
+    "brand": 0.18,
+    # Подлинность банки — требование заказчика 28.09 («точь-в-точь как
+    # оригинал») и Alexey 16.09 («не должны искажать названия»). Вес как у
+    # бренда: чужой логотип на банке хуже, чем банки в кадре нет вовсе.
+    "jar_authentic": 0.18,
+    # Дублирование цифр — требование Alexey 16.09. Зритель слышит число, но
+    # не успевает схватить, если оно не написано в кадре.
+    "numbers": 0.12,
+    "atmosphere": 0.10,
+    "quality": 0.10,
+    "logic": 0.08,
 }
 
-# Порядок добавления проверок в checks[] внутри review_scene(). Нужен для
-# hard-fail правила: по индексу понимаем, какая именно проверка упала.
-_CHECK_ORDER = ("matches_speech", "brand", "atmosphere", "quality", "logic")
+# ЗАМЕТКА на будущее: сопоставления «проверка → её место в списке» здесь
+# больше нет. Имя ставит вызывающий (`CheckResult.name`), а `_score` берёт вес
+# по имени. Прежние `_CHECK_ORDER` и `_check_name_by_index` удалены 28.09: они
+# не вызывались и перечисляли пять проверок из семи, то есть врали читателю.
 
 
-def _check_name_by_index(i: int) -> str:
-    """По индексу в checks[] возвращает машинное имя проверки."""
-    return _CHECK_ORDER[i] if i < len(_CHECK_ORDER) else ""
+def _numbers_in(speech: str) -> list[str]:
+    """Числа из речи, которые должны быть написаны в кадре.
+
+    В сценарии числа стоят словами («двести девяносто девять»), а в кадре
+    появляются цифрами — поэтому переводим в значения через уже готовый разбор
+    числительных из `voice_qc.numbers`, он для этого и писался.
+    """
+    from app.voice_qc import numbers
+    return [str(n) for n in numbers(speech or "")]
 
 
 def _score(checks: list[CheckResult]) -> float:
@@ -101,22 +143,32 @@ def _score(checks: list[CheckResult]) -> float:
     """
     if not checks:
         return 1.0
-    # Маппинг по порядку вызова в review_scene().
-    keys = list(_WEIGHTS.keys())
-    weights = list(_WEIGHTS.values())
-    # Если проверок меньше чем ключей — нормализуем веса к оставшимся.
-    if len(checks) < len(weights):
-        weights = weights[: len(checks)]
-        s = sum(weights) or 1.0
-        weights = [w / s for w in weights]
+    # Вес берём по ИМЕНИ проверки. По позиции было нельзя: проверки
+    # добавляются условно, и при отсутствии первой все веса съезжали на одну.
+    present = [c for c in checks if c.name in _WEIGHTS]
+    total_weight = sum(_WEIGHTS[c.name] for c in present) or 1.0
+    pairs = [(c.name, _WEIGHTS[c.name] / total_weight, c) for c in present]
     total = 0.0
-    for k, w, c in zip(keys, weights, checks):
-        # Пустые CheckResult (passed=True с пустым комментом из-за пропуска) —
-        # не штрафуем.
-        if c.passed or not c.comment:
+    for k, w, c in pairs:
+        # Несостоявшаяся проверка (упала модель, обрезанный ответ) — это НЕ
+        # «прошло»: вес не зачисляем. Иначе сбой инфраструктуры повышал бы
+        # оценку кадра.
+        if c.errored:
+            continue
+        # Пропущенная проверка приходит как passed=True с пустым комментом —
+        # её первое условие и покрывает. А вот провал с пустым комментом вес
+        # НЕ получает: раньше `or not c.comment` его прощал, и ответ модели
+        # `{"passed": false, "comment": ""}` давал score=1.0. Если такая
+        # проверка не в `scene_reviewer_hard_fail` (атмосфера, качество,
+        # логика, числа), кадр проходил ворота с проваленной проверкой.
+        if c.passed:
             total += w
         # Иначе — 0.
-    return min(1.0, max(0.0, total))
+    # Округление обязательно: веса нормализуются делением, и сумма долей
+    # чистого кадра выходит 0.9999999999999999. При пороге 1.0 сравнение
+    # `score >= min_score` такой кадр отвергает, pipeline переснимает годную
+    # картинку и жжёт кредиты, пока не упрётся в лимит попыток.
+    return min(1.0, max(0.0, round(total, 6)))
 
 
 async def review_scene(
@@ -126,7 +178,10 @@ async def review_scene(
     visual_prompt: str = "",
     genre: str = "",
     requires_brand: bool = False,
-    brand_name: str = "В Т О",
+    # Маркировка на упаковке латинская — см. `visual_qc.BRAND_ON_PACK`.
+    # Кириллическое «В Т О» это произношение для закадрового голоса, а не
+    # надпись на банке; требовать его в кадре было ошибкой.
+    brand_name: str = BRAND_ON_PACK,
     attempts: int = 1,
 ) -> SceneReviewReport:
     """Прогоняет все проверки, возвращает SceneReviewReport.
@@ -145,28 +200,55 @@ async def review_scene(
     # 1. Соответствие сценарию (Sonnet 5 — сложная задача)
     if speech or visual_prompt:
         r = await matches_speech(still, speech, visual_prompt, model=smart)
+        r.name = "matches_speech"
         checks.append(r)
         logger.info("scene_reviewer.matches_speech: passed={} ({})", r.passed, r.comment)
 
     # 2. Бренд (Sonnet 5 — нужна аккуратность с искажениями)
     if requires_brand:
         r = await brand_visible_ok(still, brand_name=brand_name, model=smart)
+        r.name = "brand"
         checks.append(r)
         logger.info("scene_reviewer.brand: passed={} ({})", r.passed, r.comment)
 
     # 3. Атмосфера (Flash — лёгкая классификация)
     if genre:
         r = await atmosphere_ok(still, genre, model=fast)
+        r.name = "atmosphere"
         checks.append(r)
         logger.info("scene_reviewer.atmosphere: passed={} ({})", r.passed, r.comment)
 
     # 4. Техническое качество (Flash)
+    # Подлинность банки/чаши. Присутствия НЕ требуем: кадр без банки проходит.
+    # Спрашиваем другое — если предмет есть, наш ли он и не искажено ли
+    # название. Поэтому вызывается всегда, а не только на продуктовых сценах.
+    r = await jar_authentic_ok(still)
+    r.name = "jar_authentic"
+    checks.append(r)
+    logger.info("scene_reviewer.jar_authentic: passed={} ({})", r.passed, r.comment)
+
+    # Числа из речи должны быть продублированы надписью в кадре — но только
+    # там, где надписи вообще разрешены. В товарном плане (банка в кадре)
+    # `story.md` запрещает реквизит с текстом: модель пишет на табличках
+    # по-английски и с ошибками рядом с нашей же этикеткой. Требовать там
+    # цифру значило требовать нарушения собственного правила — кадры 2 и 6
+    # замеров 28–29.09 падали именно на этом. Решение заказчика 29.09: цифры
+    # вне товарных планов, а банку и цифру разводить по разным планам.
+    _nums = [] if requires_brand else _numbers_in(speech)
+    if _nums:
+        r = await numbers_shown_ok(still, _nums)
+        r.name = "numbers"
+        checks.append(r)
+        logger.info("scene_reviewer.numbers: passed={} ({})", r.passed, r.comment)
+
     r = await quality_ok(still, model=fast)
+    r.name = "quality"
     checks.append(r)
     logger.info("scene_reviewer.quality: passed={} ({})", r.passed, r.comment)
 
     # 5. Пространственная логика (Sonnet 5 — нужна spatial reasoning)
     r = await logic_ok(still, visual_prompt or speech, model=smart)
+    r.name = "logic"
     checks.append(r)
     logger.info("scene_reviewer.logic: passed={} ({})", r.passed, r.comment)
 
@@ -176,18 +258,23 @@ async def review_scene(
     # кадр автоматически не проходит, даже если общий score в норме.
     # Лучше переснять и потратить кредиты, чем пустить брак в ролик.
     hard_fail_names = set(settings.scene_reviewer_hard_fail)
-    hard_failed = [
-        c for i, c in enumerate(checks)
-        if _check_name_by_index(i) in hard_fail_names and not c.passed
-    ]
+    hard_failed = [c for c in checks if c.name in hard_fail_names and not c.passed]
+    # Несостоявшиеся проверки блокируют кадр отдельно от score: мы попросту
+    # не знаем, годный он или нет, а «не знаем» — не повод пускать в ролик.
+    # Это разные вещи в логах: «кадр плохой» требует пересъёма, «проверка не
+    # отработала» — починки инфраструктуры, и путать их нельзя.
+    errored = [c for c in checks if c.errored]
     meets_score = score >= settings.scene_reviewer_min_score
-    is_ok = meets_score and not hard_failed
+    is_ok = meets_score and not hard_failed and not errored
 
     # nudge генерируем только если кадр не прошёл — иначе переснимать нечего
     # и pipeline не должен получить «ложный» хвост.
+    # В nudge идут только настоящие замечания по кадру. «Проверка не
+    # отработала» модели ничего не говорит — она не умеет починить наш JSON.
+    real_issues = [c for c in failed if not c.errored]
     nudge = (
-        _build_nudge(failed, speech=speech, visual_prompt=visual_prompt)
-        if not is_ok else ""
+        _build_nudge(real_issues, speech=speech, visual_prompt=visual_prompt)
+        if not is_ok and real_issues else ""
     )
 
     report = SceneReviewReport(
@@ -197,6 +284,13 @@ async def review_scene(
         logger.warning(
             "scene_reviewer: hard-fail сработал ({}) — кадр брак независимо от score",
             [c.comment for c in hard_failed],
+        )
+    if errored:
+        logger.error(
+            "scene_reviewer: {} из {} проверок НЕ ОТРАБОТАЛИ ({}) — кадр не "
+            "пропускаем, но причина в проверке, а не в кадре: смотри модель и "
+            "формат ответа",
+            len(errored), len(checks), [c.comment[:80] for c in errored],
         )
     logger.info(
         "scene_reviewer: score={:.2f} (порог={:.2f}), ok={}, issues={}",

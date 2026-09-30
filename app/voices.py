@@ -37,6 +37,8 @@ CATALOG: tuple[Voice, ...] = (
     # Выбор заказчика 04.09 под новых героев: Fuad владельцу, Nik продавцу.
     # Оба прибиты в .env, здесь они ради имён в логах и на случай, если пин
     # снимут.
+    # 30.09: основной голос бренда — WTO-Mikhail, ровный мужской без акцента.
+    Voice("a2cWmGM4AUuNsHwInFjF", "WTO-Mikhail", "male", "middle", "calm", True),
     Voice("dWNEQ4rqRY6thcusuDyq", "Fuad", "male", "middle", "calm", True, "south"),
     Voice("6KFibqPgTIYbhbJyJ4eD", "Nik", "male", "young", "lively", True),
     Voice("XNrB7jz2HCkpU5yK08kP", "Gogi", "male", "old", "calm", True, "south"),

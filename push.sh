@@ -13,14 +13,14 @@ APP_DIR=/home/gnomeuser/kontent-zavod
 # пароль подставляет sshpass через GIT_SSH_COMMAND.
 # ВНИМАНИЕ: в переменной $SSH кавычки вокруг пароля НЕ ставить — при раскрытии
 # переменной шелл их не перепарсивает, и sshpass получает пароль с кавычками.
-export GIT_SSH_COMMAND="sshpass -p 'Admin12345' ssh -o StrictHostKeyChecking=no"
-SSH="sshpass -p Admin12345 ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.191"
+export GIT_SSH_COMMAND="sshpass -p 'KzSecure!2026_Rad42x' ssh -o StrictHostKeyChecking=no"
+SSH="sshpass -p KzSecure!2026_Rad42x ssh -o StrictHostKeyChecking=no gnomeuser@213.155.9.191"
 
 echo ">>> .env на сервер (отдельно от git)"
 # --itemize-changes: узнаём, реально ли .env поменялся. Правка .env требует
 # ПЕРЕСОЗДАНИЯ контейнера (docker compose up -d): env_file читается при
 # создании, restart её не подхватывает.
-ENV_CHANGED=$(sshpass -p 'Admin12345' rsync -az --itemize-changes \
+ENV_CHANGED=$(sshpass -p 'KzSecure!2026_Rad42x' rsync -az --itemize-changes \
   -e "ssh -o StrictHostKeyChecking=no" \
   .env "gnomeuser@213.155.9.191:$APP_DIR/.env")
 

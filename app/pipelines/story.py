@@ -141,7 +141,7 @@ _JAR = ("The product is a SMALL 20-gram GLASS jar with a CLEAR GLASS LID held by
         "the word EXTRACT in RED, and a small dark crest in the centre. "
         "Its label is BLACK with ornate gold borders and reads, "
         "in gold serif capitals, CIGAR TOBACCO on the top line and HOOKAHCIGAR on the "
-        "bottom line, with the sharp readable word MEXICO large between them, framed "
+        "bottom line, with the sharp readable word MEXICO large between them — never the word EXTRACT, never any other word in its place — framed "
         "by a thin gold ornamental border. Every letter is crisp and fully legible.")
 # Товарный план без лица: банка — герой кадра, крупно у объектива.
 _JAR_HERO = ("Keep a hand or a glass in frame for scale. ONE jar only, standing upright, "
@@ -218,9 +218,36 @@ _OTHER_LINE = re.compile(r"\b(caribbean|dominican\w*|nicaragua\w*|honduras|cuba\
 # Экраны — задача 58 (11.09): на фото зала телевизор с логотипом TIMELESS, и
 # модель переносила его в фон трёх планов. Экраны на снимках закрашены, а в
 # задание дописано, что они выключены.
-_EMPTY_ROOM = ("Nobody else is anywhere in the room, not even far in the background, every "
-               "TV screen in the room is switched off and black, the room is lit only by "
-               "warm amber lamps, and the air is perfectly clear.")
+# Сравнение «слева одно, справа другое» модель рисует БУКВАЛЬНО: две картинки
+# с вертикальным швом посередине, как коллаж. В ролике 29.09 так вышел план 5 —
+# пакет слева, кальян справа, между ними граница кадра. Зритель видит монтаж, а
+# не сцену. Поэтому любое «left side / right side / split» дополняем указанием,
+# что это ОДИН снимок одной комнаты.
+_SPLIT = re.compile(r"\b(split\s+(?:composition|screen|frame)|diptych|"
+                    r"left\s+(?:side|half)|right\s+(?:side|half)|side by side)\b",
+                    re.IGNORECASE)
+_ONE_SCENE = ("This is ONE photograph of ONE room, not a collage: there is no dividing "
+              "line, no split screen, no border and no second panel anywhere in the "
+              "frame. Both things being compared stand together on the same table in "
+              "the same light, close enough to be seen in a single glance.")
+_EMPTY_ROOM = ("Nobody else is anywhere in the frame, not even far in the background, and "
+               "the air is perfectly clear.")
+# Требование про экраны и лампы — только кадрам, где комната действительно
+# видна. Замер 28.09: дописка шла в КАЖДЫЙ кадр, и на крупных планах
+# калькулятора и диаграммы на бумаге она добавляла в промпт телевизоры,
+# которых сцена не предполагала. Генератор рисовал синий огонёк дежурного
+# режима, а `matches_speech` и `logic` судят кадр ПРОТИВ промпта — и валили
+# его за то, чего сценарист не просил. Кадры 4 и 5 погибли только на этом.
+# Синие и зелёные отсветы из ролика всё равно убирает цветокоррекция `_GRADE`,
+# так что на крупных планах эта дописка — чистый убыток.
+_SCREENS_OFF = ("Every TV screen in the room is switched off and black, and the room is lit "
+                "only by warm amber lamps.")
+# Комнату считаем видимой по словам сценариста о помещении и мебели. «Background»
+# сюда НЕ входит: его пишут и про размытый фон крупного плана (кадры 2, 4, 8
+# сценария v13), а комнаты там нет.
+_INTERIOR = re.compile(
+    r"\b(rooms?|lounge|interior|hall|counter|sofas?|couch|armchairs?|walls?|"
+    r"ceiling|windows?|shelf|shelves|tables)\b", re.IGNORECASE)
 # Заказчик 11.09 по уроку 58: «забивочная чаша вставляется как трубка, это
 # неправильно». Сценарист писал «руки опускают чашу на шахту кальяна», и модель
 # видео рисовала трубку, которую суют в кальян. Такие куски вычёркиваем, а
@@ -257,10 +284,13 @@ _HIS_HAND = ("Every hand in the frame belongs to the hookah master: a man's hand
 # Прежняя версия — «руки заняты кальянными вещами» — сама заводила мастера к
 # кальяну: в уроке 59 он брал угли руками там, где по сценарию шёл по залу или
 # писал в блокноте (заказчик 12.09, 0:05 и 0:25). Поэтому ничего не называем.
-_BUSY = ("He is silent with his mouth closed, his eyes lowered to what is in front of "
-         "him, and his hands do only what is described here.")
-_BUSY_MOTION = ("His hands do only what is described, touch nothing else, and his mouth "
-                "stays closed.")
+# Рот закрыт — это про lip-sync: говорящий человек без своей речи в кадре
+# выглядит сломанным. А руки 29.09 освободили: «hands do only what is described»
+# вместе с вычеркнутыми жестами и давало неживую предметную съёмку.
+_BUSY = ("His mouth stays closed — he never speaks on camera — and his eyes are on what "
+         "he is doing; his hands work naturally at it.")
+_BUSY_MOTION = ("His mouth stays closed, he never speaks, and his hands go on working at "
+                "what he is doing in an easy, unhurried way.")
 # Заказчик 12.09 по уроку 59: угли руками, щипцы висят в воздухе, дым из чаши,
 # которую никто не курит. Жар в кадре не нужен вовсе: кальян стоит незажжённым.
 _COALS = re.compile(r"\b(coals?|charcoal\w*|embers?|tongs|kaloud\w*|"
@@ -288,6 +318,18 @@ _PLURAL = re.compile(r"\b(bowls|hookahs)\b", re.IGNORECASE)
 # Там же, 2:16 и 2:23: «стопка из двенадцати чаш» — чаши растут и множатся прямо
 # в кадре, стоят друг на друге. Ряды и кольца из одинаковых вещей модель видео
 # размножает, поэтому в кадре одна чаша и один кальян.
+# План-сравнение «сколько чаш выходит с килограмма». Здесь стопка чаш — это и
+# есть довод ролика, а не лишний реквизит: `story.md` прямо требует «две
+# стопки/колонки чаш рядом, чем контрастнее соотношение высот, тем
+# убедительнее». Ловим по речи: число от десяти рядом со словом «чаш».
+_COUNT_CLAIM = re.compile(r"\b\d{2,}\b[^.;]{0,40}\bчаш", re.IGNORECASE)
+_COUNT_WORDS = re.compile(
+    r"\b(десять|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|"
+    r"восемьдесят|девяносто|сто|сорока|ста)\b[^.;]{0,60}\bчаш", re.IGNORECASE)
+# Счёт предметов в таком кадре менять нельзя — именно этим и грешит видео-модель.
+_NO_MULTIPLY = ("The number of objects in the frame never changes: nothing multiplies, "
+                "nothing is added and nothing is removed while the shot runs; every "
+                "stack keeps exactly the height it starts with.")
 _MANY = re.compile(
     r"\b(stack\w*|tower\w*|rows?\s+of|ring\s+of|circle\s+of|line\s+of|pair\s+of|"
     r"dozens?|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|"
@@ -296,9 +338,22 @@ _MANY = re.compile(
 # само задание, называл модели дым, синий свет и чашу-трубку — и она их рисовала
 # (урок 59: дым на 0:25, 0:28, 0:51, синий блик на 0:46, фонарь на 3:17).
 # Поэтому говорим только то, что в кадре должно быть.
-_STEADY = ("Everything keeps its place, its count and its size from the first frame to "
-           "the last, the air stays clear and the warm lamplight stays steady.")
-_DEFAULT_MOTION = "Very slow push-in, one continuous take."
+# Что в кадре НЕ должно меняться. Прежняя редакция запрещала меняться вообще
+# всему — «everything keeps its place… from the first frame to the last», — и
+# уходила в каждое задание на оживление. Вместе с дефолтным «very slow push-in»
+# это давало ролик из фотографий, по которым едет зум: заказчик 29.09 — «не
+# видно людей вообще, кажется что ты просто фотки увеличиваешь». Запреты
+# остаются прежними (ничего не множится, не появляется, дыма нет, свет ровный),
+# но человек и камера двигаться обязаны — ради этого правило и переписано.
+_STEADY = ("Nothing multiplies, appears or disappears: the count and the size of the "
+           "objects stay as they are, the air stays clear and the warm lamplight stays "
+           "steady. People, hands and the camera do move: the motion described above "
+           "actually happens on screen, at an unhurried human pace.")
+# Дефолт на случай, когда сценарист не описал движение. «Very slow push-in» —
+# это и есть зум по фотографии, поэтому теперь дефолт просит живое действие.
+_DEFAULT_MOTION = ("A person in the frame quietly finishes what he is doing — a hand sets "
+                   "something down, a shoulder turns, a cloth is wiped — while the camera "
+                   "drifts slowly past, one continuous take.")
 # У нас в чаше 7–8 граммов (заказчик 10.09), это тонкий рыхлый слой.
 # Задача 62, план 5: чаша лежала на боку, а табак из неё не высыпался. Кладёт её
 # так модель кадра, чтобы показать табак; «стоит донышком вниз» не помогло
@@ -367,14 +422,50 @@ def _frame(shot: Shot) -> Frame:
     look, motion = _SMOKE_TAIL.sub("", look), _SMOKE_TAIL.sub("", motion)
     # Стопки и ряды — целыми фразами: «каждая с тонким слоем табака» после
     # вычеркнутой «стопки из двенадцати чаш» сама по себе ничего не значит.
-    for bad, what in ((_HANDLE_HOOKAH, "руки на кальяне"), (_MANY, "стопки и ряды"),
-                      (_LOOSE_SHAFT, "разобранный кальян")):
+    # Кадр-сравнение по числу чаш: стопки в нём не вычёркиваем — без них кадр
+    # перестаёт иллюстрировать довод. Полный прогон 29.09: в планах «из
+    # килограмма выходит сорок три чаши» и «сто двадцать пять чаш» правило
+    # `_MANY` вырезало обе стопки, и в модель ушёл хвост фразы — «вокруг полки
+    # картонные коробки». Заказчик увидел на 26–33 секундах коробки под текст
+    # про чаши. `matches_speech` смолчала: она сверяет кадр с промптом, а в
+    # промпте к тому моменту и правда были заказаны коробки.
+    counting = bool(_COUNT_CLAIM.search(shot.text or "")
+                    or _COUNT_WORDS.search(shot.text or ""))
+    sentence_rules = [(_HANDLE_HOOKAH, "руки на кальяне"),
+                      (_LOOSE_SHAFT, "разобранный кальян")]
+    if not counting:
+        sentence_rules.insert(1, (_MANY, "стопки и ряды"))
+    for bad, what in sentence_rules:
         if bad.search(look) or bad.search(motion):
             logger.info("story: план {} — убираю {}", shot.idx, what)
             look, motion = _drop_sentences(look, bad), _drop_sentences(motion, bad)
-    for bad, what in ((_GESTURE, "жесты"), (_SMOKE, "дым"), (_HEAP, "гору табака"),
-                      (_CROWD, "второго человека"), (_BOWL_ON_HOOKAH, "чашу-трубку"),
-                      (_COALS, "угли и щипцы"), (_PLURAL, "лишние чаши")):
+    if counting:
+        # Стопку оставили в картинке, но размножаться ей запрещаем в задании на
+        # оживление — именно там она и росла (задача 60, 2:16 и 2:23).
+        logger.info("story: план {} — кадр-счёт, стопки оставляю", shot.idx)
+        motion = f"{motion} {_NO_MULTIPLY}"
+    # Жесты и второй человек: с 29.09 вычёркиваются ТОЛЬКО в товарных планах.
+    #
+    # Оба запрета писались по жалобам 10–12.09, и обе жалобы были про товарный
+    # план: «мужчина разговаривает с банкой табака» — это вопросительный жест
+    # рядом с банкой; «за мастером сидит второй человек» — тоже кадр с банкой.
+    # Вне товарных планов они вычёркивали ровно то, чего `story.md` требует для
+    # живости, и ролик выходил предметной съёмкой: заказчик 29.09 — «не видно
+    # людей вообще, кажется что ты просто фотки увеличиваешь». Разбор готовых
+    # роликов это подтвердил: лучший кадр обоих — единственный, где правило не
+    # сработало и в кадре оказались двое за одним столом.
+    #
+    # Запрет крупного плана лица к этому решению не относится: он про lip-sync
+    # и живёт отдельно, в `visual_qc.face_ok`.
+    clause_rules = [(_SMOKE, "дым"), (_HEAP, "гору табака"),
+                    (_BOWL_ON_HOOKAH, "чашу-трубку"),
+                    (_COALS, "угли и щипцы")]
+    if jar:
+        clause_rules = ([(_GESTURE, "жесты"), (_CROWD, "второго человека")]
+                        + clause_rules)
+    if not counting:
+        clause_rules.append((_PLURAL, "лишние чаши"))
+    for bad, what in clause_rules:
         if bad.search(look) or bad.search(motion):
             logger.info("story: план {} — убираю {}", shot.idx, what)
             look, motion = _drop_clauses(look, bad), _drop_clauses(motion, bad)
@@ -413,7 +504,12 @@ def _frame(shot: Shot) -> Frame:
         look = f"{look} {_EIGHT_GRAMS}"
     if hookah:
         look = f"{look} {_HOOKAH_RIGHT}"
+    if _SPLIT.search(look):
+        logger.info("story: план {} — сравнение одним кадром, без шва", shot.idx)
+        look = f"{look} {_ONE_SCENE}"
     look = f"{look} {_EMPTY_ROOM}"
+    if _INTERIOR.search(look):
+        look = f"{look} {_SCREENS_OFF}"
     if _WRONG_PACKING.search(motion):
         logger.info("story: план {} — правлю забивку в задании", shot.idx)
         motion = f"{motion} {_RIGHT_PACKING}"
@@ -686,23 +782,42 @@ def _eta_minutes(shots: int) -> int:
     return max(1, round(waves * _MINUTES_PER_WAVE + _MINUTES_AROUND))
 
 
+def _lint_narration(text: str) -> str:
+    """Линтер сценария перед синтезом. Возвращает текст с автозаменами.
+
+    Часть ошибок линтер умеет чинить сам и кладёт замену в `Issue.good`:
+    тире между словами → запятая или точка, сокращения → слова, ёлочки → без
+    кавычек. Story-путь этой машинкой не пользовался и просто падал: прогон
+    29.09 по сценарию «выявление боли» встал на E002 «— это», хотя замена
+    известна и однозначна. Падать на том, что чинится само, значит терять
+    сценарий и время впустую.
+
+    Блокируем только то, для чего замены НЕТ: такие ошибки требуют другого
+    текста, и решать это должен сценарист, а не конвейер.
+    """
+    report = scenario_lint.lint(text)
+    if report.ok:
+        return text
+    fixable = [i for i in report.errors if i.good]
+    blocking = [i for i in report.errors if not i.good]
+    if fixable:
+        logger.info(
+            "story: линтер сценария поправил сам — {}",
+            "; ".join(f"{i.code} «{i.bad}»→«{i.good}»" for i in fixable[:5]),
+        )
+    if blocking:
+        logger.warning("story: blocked by scenario_lint: {}",
+                       "; ".join(f"{i.code} {i.bad}" for i in blocking))
+        raise RuntimeError("scenario_lint errors: "
+                           + "; ".join(f"{i.code}:{i.bad}" for i in blocking))
+    return report.fixed()
+
+
 async def _voice(text: str, work: Path) -> tuple[Path, float]:
     mp3 = work / "voice.mp3"
     wav = work / "voice.wav"
     if not wav.exists():      # озвучка тоже платная — на перезапуске не повторяем
-        # Линтер сценария: блокируем синтез при ошибках ДО того, как сжечь
-        # кредиты на озвучку и пересборку кадра. Story-пайп отдельно от
-        # step_generate_voice — здесь своя проверка.
-        scenario_report = scenario_lint.lint(text)
-        if not scenario_report.ok:
-            logger.warning(
-                "story._voice: blocked by scenario_lint: {}",
-                "; ".join(f"{i.code} {i.bad}" for i in scenario_report.errors),
-            )
-            raise RuntimeError(
-                f"scenario_lint errors: "
-                + "; ".join(f"{i.code}:{i.bad}" for i in scenario_report.errors)
-            )
+        text = _lint_narration(text)
         # Через `voice.speak`, а не напрямую: он чистит текст и переснимает
         # дубль, если в нём повтор слова или обрыв (жалобы заказчика 17.08).
         mp3.write_bytes(
@@ -711,6 +826,70 @@ async def _voice(text: str, work: Path) -> tuple[Path, float]:
         await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(mp3),
                           "-af", voice.LOUDNORM, "-ar", "44100", "-ac", "1", str(wav))
     return wav, (await probe(wav)).duration_sec
+
+
+# Дыхание между фразами при склейке озвучки по кадрам. Без паузы соседние
+# предложения слипаются в одно, с паузой длиннее — речь рвётся на куски.
+_GAP_SEC = 0.12
+
+
+async def _voice_by_shots(
+    shots: list[Shot], work: Path,
+) -> tuple[Path, float, list[float]] | None:
+    """Озвучка по кадрам: своя фраза — свой синтез, своя проверка, свой пересъём.
+
+    Единым куском весь сценарий синтезировать нельзя. Полный прогон 29.09: на
+    639 знаках модель спотыкалась в случайном месте — «двести девяносто… девять»
+    (обе расшифровки услышали 290 и 9), в другом дубле разваливалось 244000.
+    Каждая отдельная попытка была плоха ровно в одном месте, но проверка
+    браковала весь текст, и за десять дублей чистого не вышло ни разу. Замер на
+    самой фразе показал, что дело не в разметке ударений: та же фраза отдельно
+    читается чисто. Значит лечится не текстом, а дроблением — одна плохая фраза
+    должна стоить одного пересинтеза, а не всего ролика (так и было в замере
+    26.09, где озвучка шла по кадрам и прошли все восемь).
+
+    Возвращает (wav, общая длительность, начала планов) или None, если у
+    какого-то плана нет своего текста — тогда границы считать не из чего и
+    работает прежний путь с расшифровкой единого трека.
+    """
+    if any(not (shot.text or "").strip() for shot in shots):
+        logger.info("story: есть планы без текста — озвучиваю сценарий целиком")
+        return None
+
+    wav = work / "voice.wav"
+    mp3 = work / "voice.mp3"
+    starts: list[float] = []
+    parts: list[Path] = []
+    cursor = 0.0
+    for i, shot in enumerate(shots):
+        part = work / f"voice_{i:02d}.mp3"
+        if not part.exists():   # синтез платный — на перезапуске не повторяем
+            part.write_bytes(await voice.speak(
+                shot.text, settings.story_voice_id, speaker="narrator",
+            ))
+        starts.append(cursor)
+        cursor += (await probe(part)).duration_sec + _GAP_SEC
+        parts.append(part)
+
+    if not wav.exists():
+        gap = work / "_gap.mp3"
+        if not gap.exists():
+            await run_checked(
+                "ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                "-i", "anullsrc=r=44100:cl=mono", "-t", f"{_GAP_SEC}",
+                "-c:a", "libmp3lame", "-b:a", "192k", str(gap),
+            )
+        lst = work / "_voice_parts.txt"
+        lst.write_text("".join(
+            f"file '{p}'\nfile '{gap}'\n" for p in parts
+        ))
+        await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat",
+                          "-safe", "0", "-i", str(lst), "-c", "copy", str(mp3))
+        await run_checked("ffmpeg", "-y", "-v", "error", "-i", str(mp3),
+                          "-af", voice.LOUDNORM, "-ar", "44100", "-ac", "1", str(wav))
+    total = (await probe(wav)).duration_sec
+    logger.info("story: озвучка по кадрам — {} фраз, {:.2f}с", len(parts), total)
+    return wav, total, starts
 
 
 async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
@@ -739,12 +918,28 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
         # лучший через scene_reviewer. Снижает шанс пропустить брак.
         _MAX_REVIEW_ATTEMPTS = max(_MAX_FACE_ATTEMPTS, settings.scene_reviewer_max_attempts)
         _N = max(1, settings.scene_reviewer_best_of_n)
-        # Бренд требуется, если сцена продуктовая (frame.jar) или в speech есть В Т О.
+        # Бренд требуется, только если банка ДОЛЖНА быть в кадре по раскадровке.
+        # Раньше сюда же входило упоминание бренда в речи — и это валило кадры,
+        # где банки не предполагалось вовсе. Замер 28.09 на сценарии v13: кадры
+        # 3 (керамическая чаша сверху), 4 (калькулятор крупным планом) и
+        # 7 (общий план лаунжа) падали на «в кадре нет упаковки с брендом»
+        # только потому, что диктор произносил «Вэ-Тэ-О». Бренд — hard-fail,
+        # так что такие кадры не прошли бы никогда.
+        #
+        # То, что диктор называет бренд, не значит, что банка нарисована. А вот
+        # если банка в кадре есть — она обязана быть нашей, и это проверяет
+        # отдельная `jar_authentic_ok`, которой присутствие не требуется.
         _speech_text = shot.text or ""
-        _requires_brand = bool(frame.jar) or any(
-            tag in _speech_text.upper() for tag in ("В Т О", "ВТО", "WTO", "ВЭ-ТЭ-О", "ВЭ ТЭ О")
-        )
+        _requires_brand = bool(frame.jar)
         _genre = _detect_genre(_speech_text)
+        # Сколько раз повторить ПРОВЕРКУ на том же кадре, если она сама
+        # не отработала. Отдельно от попыток пересъёма: это разные поломки и
+        # разные деньги — повтор проверки стоит один запрос к модели, пересъём
+        # стоит N картинок.
+        _MAX_RECHECKS = 2
+        _recheck = 0
+        # Кандидаты предыдущей итерации, если повторяем только проверку.
+        _reuse: list[bytes] | None = None
         for attempt in range(_MAX_REVIEW_ATTEMPTS):
             # Best-of-N: генерируем N кандидатов параллельно.
             async def _one_gen(idx: int) -> bytes:
@@ -763,16 +958,38 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
                     refs=location_refs(face=frame.person) or None,
                 )
 
-            candidates: list[bytes] = list(await asyncio.gather(*[
-                _one_gen(i) for i in range(_N)
-            ]))
+            # Если предыдущая итерация только повторяла проверку — берём те же
+            # кандидаты. Генерация картинок стоит кредиты, а к самим кадрам
+            # претензий не было: не отработала проверка.
+            if _reuse is not None:
+                candidates: list[bytes] = _reuse
+            else:
+                candidates = list(await asyncio.gather(*[
+                    _one_gen(i) for i in range(_N)
+                ]))
 
-            # Шаг 1: face check для всех кандидатов параллельно.
-            if not frame.person:
+            # Шаг 1: face check для всех кандидатов параллельно. При повторной
+            # проверке его пропускаем: лица на тех же картинках не изменились.
+            if not frame.person and _reuse is None:
                 face_results = await asyncio.gather(*[
-                    visual_qc.has_face_close_up(c) for c in candidates
+                    visual_qc.face_ok(c) for c in candidates
                 ])
-                face_ok_idx = [i for i, ok in enumerate(face_results) if not ok]
+                # Сбой проверки лица — это не «лица нет». Пока проверка не
+                # состоялась, кандидата не берём, но и картинку не пересоздаём:
+                # повторяем проверку на тех же кандидатах, как и с проверками
+                # scene_reviewer.
+                if all(r.errored for r in face_results) and _recheck < _MAX_RECHECKS:
+                    _recheck += 1
+                    logger.warning(
+                        "story._shot_clip: кадр {} — проверка лица не "
+                        "отработала ({}), повторяю на тех же кандидатах "
+                        "({}/{}), картинку не пересоздаю",
+                        shot.idx, [r.comment for r in face_results],
+                        _recheck, _MAX_RECHECKS,
+                    )
+                    _reuse = candidates
+                    continue
+                face_ok_idx = [i for i, r in enumerate(face_results) if r.passed]
                 if not face_ok_idx:
                     if attempt < _MAX_REVIEW_ATTEMPTS - 1:
                         logger.warning(
@@ -787,9 +1004,29 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
                         key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
                         still = work / f"still_{key}.png"
                         continue
+                    if settings.visual_strict:
+                        # Раньше здесь писался candidates[0] и scene_reviewer
+                        # ПРОПУСКАЛСЯ целиком: в ролик уезжал кадр, про который
+                        # мы уже знаем, что он нарушает запрет заказчика на
+                        # крупный план лица (задача 62, ломает lip-sync), и при
+                        # этом ни одна из пяти проверок по нему не выполнялась.
+                        # Это не «лучший» кадр — это просто первый по счёту.
+                        if any(r.errored for r in face_results):
+                            raise scene_reviewer.FrameNotClean(
+                                f"кадр {shot.idx}: проверка лица не отработала "
+                                f"на всех кандидатах за {_MAX_REVIEW_ATTEMPTS} "
+                                f"попыток ({[r.comment for r in face_results]}) "
+                                f"— чинить проверку, а не промпт"
+                            )
+                        raise scene_reviewer.FrameNotClean(
+                            f"кадр {shot.idx}: все {_N} кандидатов с крупным "
+                            f"планом лица за {_MAX_REVIEW_ATTEMPTS} попыток — "
+                            f"нужен другой визуальный промпт, а не ещё попытки"
+                        )
                     logger.warning(
                         "story._shot_clip: кадр {} после {} попыток все "
-                        "кандидаты с лицом — пропускаю scene_reviewer",
+                        "кандидаты с лицом — пропускаю scene_reviewer. В ролик "
+                        "уедет кадр с лицом: включите visual_strict",
                         shot.idx, _MAX_REVIEW_ATTEMPTS,
                     )
                     data = candidates[0]
@@ -823,6 +1060,22 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
                 still.write_bytes(best.still)
                 break
 
+            # Проверка не отработала (обрезанный ответ, упала модель) — плохой
+            # не кадр, а проверка. Перегенерация сожжёт кредиты и ничего не
+            # изменит: повторяем проверку на ТЕХ ЖЕ кандидатах. На картинки
+            # тратимся только когда к кадру есть настоящие замечания.
+            _reuse = None
+            if best.report.errored_only and _recheck < _MAX_RECHECKS:
+                _recheck += 1
+                logger.warning(
+                    "story._shot_clip: кадр {} — проверки не отработали ({}), "
+                    "повторяю проверку на тех же кандидатах ({}/{}), картинку "
+                    "не пересоздаю",
+                    shot.idx, best.report.issues(), _recheck, _MAX_RECHECKS,
+                )
+                _reuse = candidates
+                continue
+
             # Не ок — решаем, переснимать ли.
             if attempt < _MAX_REVIEW_ATTEMPTS - 1:
                 logger.warning(
@@ -835,10 +1088,21 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
                                " — улучши композицию, освещение и общую атмосферу кадра")
                 key = md5(f"{look}|{frame.jar}".encode()).hexdigest()[:12]
                 still = work / f"still_{key}.png"
+            elif settings.visual_strict:
+                # Ворота: непроверенный кадр в ролик не идёт. Это и есть
+                # разница между «почти без брака» и «без брака» — пока здесь
+                # писалось «беру лучший из N», любой брак уезжал молча.
+                raise scene_reviewer.FrameNotClean(
+                    f"кадр {shot.idx} не прошёл проверки за "
+                    f"{_MAX_REVIEW_ATTEMPTS} попыток "
+                    f"(score={best.score:.2f}, {best.report.issues()})"
+                )
             else:
                 logger.warning(
                     "story._shot_clip: кадр {} после {} попыток всё ещё ниже "
-                    "порога (best score={:.2f}) — беру лучший из {}",
+                    "порога (best score={:.2f}) — беру лучший из {}. Брак "
+                    "уедет в ролик: включите visual_strict, чтобы этого не "
+                    "происходило",
                     shot.idx, _MAX_REVIEW_ATTEMPTS, best.score, _N,
                 )
                 still.write_bytes(best.still)
@@ -886,8 +1150,17 @@ async def _assemble(parts: list[Path], voice: Path, total: float, work: Path) ->
     hold = f"tpad=stop_mode=clone:stop_duration={pad:.2f}," if pad > 0.05 else ""
     await run_checked(
         "ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(voice),
+        # `format=yuv420p` в конце цепочки обязателен. `huesaturation` работает в
+        # полной цветности и отдаёт yuv444p, libx264 так и кодирует — профиль
+        # «High 4:4:4 Predictive». У отдельных планов формат задан явно
+        # (`scale,fps,format=yuv420p`), а у финальной склейки его не было, и
+        # готовый ролик выходил в 4:4:4: QuickTime отказывается его открывать
+        # («файл содержит медиаданные, несовместимые с QuickTime Player»),
+        # и это же роняет воспроизведение на iOS и в мессенджерах. Проверено
+        # 29.09 на story_newrules.mp4.
         "-vf", f"{hold}{_GRADE},fade=t=in:st=0:d={settings.story_fade_in_sec},"
-               f"fade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec}",
+               f"fade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec},"
+               f"format=yuv420p",
         "-af", f"afade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec},apad",
         "-t", f"{total:.2f}",
         "-c:v", "libx264", "-crf", "16", "-preset", "medium",
@@ -931,7 +1204,21 @@ async def build_story(
     if warning:
         await notify(task_id, warning)
     narration = " ".join(s.text for s in shots)
-    voice, total = await _voice(narration, work)
+    # Линтер сценария одинаков для обоих путей: чиним, что чинится, блокируем
+    # остальное — всё ДО первого платного вызова.
+    _lint_narration(narration)
+    shots = [
+        Shot(idx=sh.idx, text=_lint_narration(sh.text), image=sh.image,
+             motion=sh.motion, product=sh.product)
+        for sh in shots
+    ]
+    by_shots = await _voice_by_shots(shots, work)
+    starts: list[float] | None = None
+    if by_shots is not None:
+        voice_path, total, starts = by_shots
+    else:
+        voice_path, total = await _voice(narration, work)
+    voice = voice_path
     logger.info("story: озвучка {:.2f}с на {} планов", total, len(shots))
     # Одно сообщение вместо череды: сколько снимаем и сколько это займёт.
     # Ожидание переносится легче, когда назван срок (жалоба на «сорок минут»).
@@ -940,7 +1227,9 @@ async def build_story(
                    f"🎬 Снимаю {len(shots)} планов, это примерно "
                    f"{_eta_minutes(len(shots))} минут.")
 
-    timed = await _timed_plan(shots, work / "voice.mp3", total, work)
+    # Границы планов: при озвучке по кадрам они известны точно, без расшифровки.
+    timed = (_fit_to_shots(shots, starts, total) if starts is not None
+             else await _timed_plan(shots, work / "voice.mp3", total, work))
     if timed is not None:
         shots, durs = timed
         logger.info("story: склейки по речи — {} планов, самый длинный {:.1f}с",

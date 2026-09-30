@@ -81,11 +81,17 @@ class NumbersResult:
     visible: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     notes: str = ""
+    # Проверка НЕ СОСТОЯЛАСЬ: упала модель, ответ без JSON, обрезанный ответ.
+    # Раньше такой ответ возвращался с пустым `missing`, а `ok` определён как
+    # `not missing` — то есть сбой OCR означал «все числа в кадре есть», и
+    # требование дублировать цифры отключалось молча именно тогда, когда
+    # модель недоступна. То же разделение, что у `CheckResult.errored`.
+    errored: bool = False
 
     @property
     def ok(self) -> bool:
-        """Все ожидаемые числа видны в кадре."""
-        return not self.missing
+        """Все ожидаемые числа видны в кадре. Несостоявшаяся проверка — не «да»."""
+        return not self.missing and not self.errored
 
 
 async def numbers_visible(still: bytes, expected: list[str]) -> NumbersResult:
@@ -101,11 +107,13 @@ async def numbers_visible(still: bytes, expected: list[str]) -> NumbersResult:
     try:
         question = _NUMBERS_QUESTION.format(expected=", ".join(expected))
         answer = await llm.complete_with_images(
-            question, [_small(still)], max_tokens=_MAX_TOKENS * 2,
+            question, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=VISUAL_OCR_MODEL,
         )
     except Exception as exc:  # noqa: BLE001 — проверка не должна ронять pipeline
         logger.warning("visual_qc.numbers_visible: OCR не отработал ({})", str(exc)[:160])
+        result.errored = True
+        result.notes = f"проверка не отработала: {exc}"
         return result
     # Парсим JSON из ответа. Модель может обернуть в ```json ... ```.
     import json
@@ -113,12 +121,16 @@ async def numbers_visible(still: bytes, expected: list[str]) -> NumbersResult:
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
         logger.warning("visual_qc.numbers_visible: нет JSON в ответе: {}", answer[:120])
+        result.errored = True
+        result.notes = f"ответ без JSON: {answer[:60]}"
         return result
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError as exc:
         logger.warning("visual_qc.numbers_visible: плохой JSON: {} ({})",
                        answer[:120], str(exc)[:60])
+        result.errored = True
+        result.notes = f"битый JSON: {answer[:60]}"
         return result
     expected_norm = {_normalize_num(n) for n in expected}
     visible_norm = {_normalize_num(v) for v in data.get("visible", [])}
@@ -173,33 +185,78 @@ _FACE_QUESTION = (
 )
 
 
-async def has_face_close_up(still: bytes) -> bool:
-    """True = нарушение (есть крупный план лица). False = ок."""
+async def face_ok(still: bytes) -> CheckResult:
+    """В кадре нет крупного плана лица. `passed=True` — кадр годен.
+
+    Возвращает `CheckResult`, а не bool, из-за третьего состояния. Раньше
+    функция при своём падении возвращала False — «лица нет», — и запрет
+    заказчика на крупный план (ломается lip-sync, задача 62) снимался молча
+    именно в тот момент, когда модель недоступна. А это единственные ворота
+    перед `scene_reviewer`: пропущенный тут кадр дальше уже никто на лицо не
+    проверяет.
+
+    «Не проверено» не равно «прошло»: при сбое `passed=False, errored=True`, и
+    вызывающий сам решает — повторить проверку на тех же кандидатах (сбой
+    проверки) или переснять кадр (настоящее нарушение).
+    """
     try:
         answer = await llm.complete_with_images(
             _FACE_QUESTION, [_small(still)], max_tokens=_MAX_TOKENS,
             image_mime="image/jpeg", model=VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.warning("visual_qc.has_face_close_up: не отработал ({})", str(exc)[:160])
-        return False
+        logger.warning("visual_qc.face_ok: не отработал ({})", str(exc)[:160])
+        return CheckResult(
+            passed=False, comment=f"проверка лица не отработала: {exc}",
+            model=VISUAL_MODEL, errored=True, name="face",
+        )
     # «да» = нарушение. «нет» = ок.
     has_close_up = _verdict(answer)
     if has_close_up:
-        logger.info("visual_qc.has_face_close_up: КРУПНЫЙ ПЛАН ЛИЦА (нарушение)")
-    return has_close_up
+        logger.info("visual_qc.face_ok: КРУПНЫЙ ПЛАН ЛИЦА (нарушение)")
+    return CheckResult(
+        passed=not has_close_up, model=VISUAL_MODEL, name="face",
+        comment="" if not has_close_up else "в кадре крупный план лица",
+    )
 
 
 # --- Аутентичность банки / чаши ---------------------------------------------
 
+# ВНИМАНИЕ на формулировку: проверка НЕ требует присутствия банки. Прежний
+# вариант отвечал «нет», если банки в кадре нет вообще, — и это прямо
+# противоречило докстрингу `matches_reference`. Функция лежала мёртвой, поэтому
+# противоречие не всплывало; при подключении 28.09 оно уронило все восемь
+# кадров замера, включая калькулятор, диаграмму и чашу без банки.
 _AUTH_QUESTION = (
-    "На первом изображении — кадр из ролика, там может быть наша банка табака "
-    "или чаша для кальяна. На втором — референс того, как они должны выглядеть.\n\n"
-    "Вопрос про предмет на первом изображении:\n"
-    "«да» — если банка/чаша выглядит как на референсе (тот же бренд, та же "
-    "форма, тот же логотип, искажений названия нет);\n"
-    "«нет» — если это что-то другое, искажено, чужой бренд или не банка/чаша "
-    "вообще."
+    "Первое изображение — кадр из ролика. Второе — эталон нашей БАНКИ табака. "
+    "Третье — эталон нашей ЗАБИВОЧНОЙ ЧАШИ.\n\n"
+    "Наша банка: короткая круглая стеклянная с золотыми зажимами по бокам, "
+    "чёрная этикетка с золотым орнаментом, на крышке медальон «WORLD TOBACCO "
+    "ORIGINAL MEXICO» с красным табачным листом.\n"
+    "Наша чаша: чёрная матовая керамика с золотой росписью в виде ветвей по "
+    "корпусу, золотой штифт в центре.\n\n"
+    "Определи, есть ли на первом изображении банка табака или забивочная чаша, "
+    "и ответь:\n\n"
+    "«да» — если ни банки, ни чаши в кадре НЕТ ВОВСЕ. Присутствия мы не "
+    "требуем: кадр может быть атмосферным, с калькулятором, схемой, "
+    "интерьером;\n"
+    "«да» — если банка и/или чаша есть и совпадает со своим эталоном: та же "
+    "форма, тот же декор, тот же логотип, название не искажено;\n"
+    "«нет» — ТОЛЬКО если предмет в кадре есть, но он не наш: чужая форма, "
+    "другой декор, посторонний логотип, перевранное или латинское написание "
+    "бренда, безымянная керамика вместо нашей чаши.\n\n"
+    "Чаша судится так же строго, как банка: и она должна быть точь-в-точь как "
+    "эталон. Простая керамическая чаша без золотой росписи — это «нет», даже "
+    "если она аккуратная и в глубине кадра.\n\n"
+    "ИСКЛЮЧЕНИЕ: в сцене сравнения «обычный табак против нашего» рядом стоит "
+    "НАМЕРЕННО безымянная упаковка конкурента — безликая банка, коробка или "
+    "пачка без логотипа, иногда с надписью вроде «GENERIC TOBACCO». Она так и "
+    "задумана: суди только НАШ предмет, чужой безымянный игнорируй. Замер "
+    "28.09, кадр 2: проверка забраковала кадр за левую безымянную банку "
+    "конкурента, хотя у брендовой проверки это исключение прописано, а здесь "
+    "его не было.\n\n"
+    "Отвечай первым словом «да» или «нет», затем одной фразой что именно не "
+    "совпало."
 )
 
 
@@ -225,6 +282,112 @@ async def matches_reference(still: bytes, reference_path: str) -> bool:
     if not matches:
         logger.info("visual_qc.matches_reference: НЕ СОВПАДАЕТ с референсом")
     return matches
+
+
+# Эталоны из каталога. Правило 8 промпта иллюстратора описывает банку и чашу
+# словами, но слова не гарантия: замер 28.09 дал банку с консервированными
+# овощами и этикетку «GENERIC TOBACCO — REGULAR BLEND». Поэтому сверяем кадр
+# с картинкой эталона.
+# Пути абсолютные: относительные работали только потому, что у воркера
+# cwd = /app. Сменился бы cwd — эталон «не найден», проверка `errored`, и
+# hard-fail захлопывался бы на каждом кадре. Весь остальной код ходит к
+# ассетам через `Path(__file__)`, эта проверка была исключением.
+_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+JAR_REFERENCE = str(_ASSETS / "product" / "aa_wto_jar_lid_medallion.jpg")
+BOWL_REFERENCE = str(_ASSETS / "product" / "bowl_in_use.jpg")
+
+
+async def jar_authentic_ok(
+    still: bytes, *, reference: str = JAR_REFERENCE,
+    bowl_reference: str = BOWL_REFERENCE,
+) -> CheckResult:
+    """Банка/чаша в кадре совпадает с эталоном — или её в кадре нет.
+
+    Это НЕ требование присутствия: кадр без банки проходит. Проверяется
+    другое — если предмет есть, он должен быть нашим, с неискажённым
+    названием. Требование заказчика 28.09: «все банки наши должны быть в
+    точь-точь как оригинал»; Alexey 16.09: «оставить их как неизменные
+    референсы, которые не должны искажать названия».
+
+    Почему отдельно от `brand_visible_ok`: та спрашивает «есть ли банка в
+    кадре», эта — «если есть, наша ли она». Слияние этих вопросов и дало
+    ложные падения кадров 3, 4, 7 в замере 28.09.
+
+    Сравниваем с ДВУМЯ эталонами — банки и чаши. С одним эталоном банки
+    проверка валила кадр с чашей просто потому, что чаша это не банка (замер
+    28.09, кадр 3). Чаша судится так же строго: заказчик 28.09 — «чаша должна
+    быть тоже точь-в-точь как оригинальная».
+    """
+    missing = [p for p in (reference, bowl_reference) if not Path(p).exists()]
+    if missing:
+        return CheckResult(
+            passed=False, comment=f"эталон не найден: {', '.join(missing)}",
+            model=VISUAL_MODEL, errored=True, name="jar_authentic",
+        )
+    try:
+        answer = await llm.complete_with_images(
+            _AUTH_QUESTION,
+            [_small(still),
+             _small(Path(reference).read_bytes()),
+             _small(Path(bowl_reference).read_bytes())],
+            max_tokens=_JSON_TOKENS, image_mime="image/jpeg", model=VISUAL_MODEL,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return CheckResult(
+            passed=False, comment=f"проверка не отработала: {exc}",
+            model=VISUAL_MODEL, errored=True, name="jar_authentic",
+        )
+    ok = _verdict(answer)
+    return CheckResult(
+        passed=ok, model=VISUAL_MODEL, name="jar_authentic",
+        comment="" if ok else f"банка/чаша не как эталон: {answer.strip()[:160]}",
+    )
+
+
+# Порог значимости числа. Alexey просил дублировать «цифры, о которых идёт
+# речь», и смысл в том, чтобы зритель успел схватить КЛЮЧЕВУЮ цифру — цену,
+# сумму, маржу. Требовать надпись для «двух чаш» и «трёх граммов» бессмысленно:
+# замер 28.09 на кадре 6 потребовал написать сразу 20, 2, 3, 4400 и 6600, и
+# такой кадр не прошёл бы никогда. Считаем значимыми числа от сотни и берём не
+# больше двух самых крупных.
+_NUMBER_FLOOR = 100
+_NUMBERS_MAX = 2
+
+
+def significant_numbers(values: list[str]) -> list[str]:
+    """Ключевые числа из речи — те, что стоит написать в кадре."""
+    big = sorted({int(v) for v in values if v.isdigit() and int(v) >= _NUMBER_FLOOR},
+                 reverse=True)
+    return [str(v) for v in big[:_NUMBERS_MAX]]
+
+
+async def numbers_shown_ok(still: bytes, expected: list[str]) -> CheckResult:
+    """Числа из речи продублированы в кадре надписью.
+
+    Требование Alexey 16.09: «обязательно использовать дублирование и
+    повторения цифр, о которых идёт речь, либо на доске — флип-чарт, либо на
+    бумаге, либо на салфетке, либо на экране». Зритель слышит число, но не
+    успевает его схватить — поэтому оно должно быть ещё и написано.
+
+    Проверка уже была в модуле (`numbers_visible`), но в вердикт кадра не
+    входила: `scene_reviewer` её не вызывал. Здесь обёртка в `CheckResult`.
+    """
+    expected = significant_numbers(expected)
+    if not expected:
+        return CheckResult(passed=True, comment="", model="", name="numbers")
+    result = await numbers_visible(still, expected)
+    if result.errored:
+        return CheckResult(
+            passed=False, model=VISUAL_OCR_MODEL, name="numbers", errored=True,
+            comment=result.notes or "проверка чисел не отработала",
+        )
+    if result.missing:
+        return CheckResult(
+            passed=False, model=VISUAL_OCR_MODEL, name="numbers",
+            comment=("в кадре не написаны числа из речи: "
+                     + ", ".join(result.missing)),
+        )
+    return CheckResult(passed=True, model=VISUAL_OCR_MODEL, name="numbers")
 
 
 # --- Сводный отчёт -----------------------------------------------------------
@@ -264,12 +427,38 @@ class VisualReport:
 # ============================================================================
 
 
+# Ответ модели — JSON с русским комментарием. Русский дорог по токенам:
+# замеренные комментарии занимают 40–60 токенов плюс обвязка JSON. На 96–128,
+# которые стояли раньше, ответ обрезался и JSON не закрывался — проверка
+# считалась несостоявшейся (а до правки выше — молча проходила).
+_JSON_TOKENS = 400
+
+
 @dataclass
 class CheckResult:
-    """Результат одной проверки: passed + короткий комментарий от модели."""
+    """Результат одной проверки: passed + короткий комментарий от модели.
+
+    `errored` — третье состояние: проверка НЕ СОСТОЯЛАСЬ (упал вызов модели,
+    ответ без JSON, обрезанный ответ, JSON без поля `passed`). Раньше такого
+    состояния не было, и все эти случаи возвращали `passed=True` — то есть
+    сбой проверки делал кадр годным. При `scene_reviewer_min_score = 1.0` это
+    значит, что стоит отвалиться модели, и в ролик поедет любой брак, а в
+    логе останется один warning. Замер 28.09 на готовом кадре: `logic_ok`
+    вернула `passed=True | no json`, то есть проверка пространственной логики
+    не выполнилась, а кадр был признан годным.
+
+    «Не проверено» не равно «прошло»: `errored` кадр не пропускает.
+    """
     passed: bool
     comment: str = ""
     model: str = ""   # какая модель проверяла (для логов и метрик)
+    errored: bool = False
+    # Машинное имя проверки. Раньше имя выводилось из ПОЗИЦИИ в списке, но
+    # проверки добавляются условно (нет речи — нет проверки соответствия, бренд
+    # не требуется — нет проверки бренда), и позиции съезжали: вердикт по
+    # бренду приписывался соответствию сценарию, а вместе с ним и вес, и
+    # hard-fail. Имя ставит тот, кто вызывает проверку.
+    name: str = ""
 
 
 # --- Соответствие сценарию (speech + visual_prompt) ---------------------------
@@ -278,16 +467,29 @@ _MATCH_SPEECH_QUESTION = (
     "На изображении — кадр из рекламного ролика.\n"
     "Диктор говорит: «{speech}»\n"
     "Визуальный промпт сцены: «{visual_prompt}»\n\n"
-    "Задача: проверь, что объекты и действия, названные в речи и промпте, "
-    "РЕАЛЬНО присутствуют в кадре и расположены правдоподобно.\n\n"
-    "Что считать нарушением (отвечай «нет»):\n"
-    "  · ключевой объект из речи/промпта отсутствует в кадре;\n"
-    "  · объект есть, но явно не того типа (например, диктор про «чашу», "
-    "    а в кадре банка);\n"
-    "  · действие из речи противоречит кадру (диктор про «наливает», "
-    "    а в кадре пустая чаша);\n"
-    "  · объект сильно перекрыт другим предметом и не виден целиком.\n\n"
+    "Это ролик с ЗАКАДРОВЫМ голосом: кадр поддерживает мысль диктора, а не "
+    "иллюстрирует каждое его слово. Поэтому проверяй ДВЕ разные вещи.\n\n"
+    "1) Кадр соответствует ВИЗУАЛЬНОМУ ПРОМПТУ — это задание, по которому он "
+    "рисовался. Нарушение: объект из промпта отсутствует, или он явно другого "
+    "типа, или сильно перекрыт и не виден.\n"
+    "2) Кадр НЕ ПРОТИВОРЕЧИТ речи по смыслу. Нарушение: диктор говорит "
+    "«дешевле», а в кадре ценник выше; диктор про пустую чашу, а в кадре "
+    "полная.\n\n"
+    "3) Если диктор приводит ИЗМЕРИМЫЙ довод — сравнивает количества, цены или "
+    "расход («из килограмма выходит сорок три чаши против ста двадцати пяти», "
+    "«втрое дешевле», «восемь грамм против двадцати трёх»), — кадр обязан этот "
+    "довод показывать: два сопоставимых предмета, две стопки, две кучки, весы, "
+    "написанное число. Нарушение: довод измеримый, а в кадре нейтральная "
+    "обстановка — коробки, полка, интерьер, — из которой сравнения не видно. "
+    "Это правило важнее пункта про «кадр поддерживает мысль»: заказчик 29.09 "
+    "увидел в готовом ролике коробки под текст «из килограмма выходит сто "
+    "двадцать пять чаш», и проверка это пропустила, потому что коробки были "
+    "заказаны промптом.\n\n"
     "Что НЕ считать нарушением (отвечай «да»):\n"
+    "  · предмет, названный в речи, в кадре отсутствует, ЕСЛИ промпт его и не "
+    "    требовал И речь в этом месте не приводит измеримый довод. Диктор "
+    "    говорит про чашу, а в кадре по промпту диаграмма или калькулятор — "
+    "    это нормально, картинка поддерживает довод, а не показывает слово;\n"
     "  · атмосферный кадр без реквизита, если речь о бренде/абстракции;\n"
     "  · объект частично за кадром, но ясно, что он там;\n"
     "  · мелкие расхождения (другой цвет фона, иной ракурс).\n\n"
@@ -313,23 +515,26 @@ async def matches_speech(
             speech=speech or "(пусто)", visual_prompt=visual_prompt or "(пусто)",
         )
         answer = await llm.complete_with_images(
-            question, [_small(still)], max_tokens=128,
+            question, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=model or VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("visual_qc.matches_speech: ошибка ({})", str(exc)[:160])
-        return CheckResult(passed=True, comment=f"qc error: {exc}", model="")
+        return CheckResult(passed=False, comment=f"проверка не отработала: {exc}",
+                           model=model or VISUAL_MODEL, errored=True)
     import json, re
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
         logger.warning("visual_qc.matches_speech: нет JSON в ответе: {}", answer[:120])
-        return CheckResult(passed=True, comment=f"no json: {answer[:60]}", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment=f"ответ без JSON: {answer[:60]}",
+                           model=model or VISUAL_MODEL, errored=True)
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
-        return CheckResult(passed=True, comment=f"bad json: {answer[:60]}", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment=f"битый JSON: {answer[:60]}",
+                           model=model or VISUAL_MODEL, errored=True)
     return CheckResult(
-        passed=bool(data.get("passed", True)),
+        passed=bool(data.get("passed", False)),
         comment=str(data.get("comment", "")),
         model=model or VISUAL_MODEL,
     )
@@ -367,22 +572,25 @@ async def atmosphere_ok(
     try:
         question = _ATMOSPHERE_QUESTION.format(genre=genre)
         answer = await llm.complete_with_images(
-            question, [_small(still)], max_tokens=96,
+            question, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=model or VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("visual_qc.atmosphere_ok: ошибка ({})", str(exc)[:160])
-        return CheckResult(passed=True, comment=f"qc error: {exc}", model="")
+        return CheckResult(passed=False, comment=f"проверка не отработала: {exc}",
+                           model=model or VISUAL_MODEL, errored=True)
     import json, re
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
-        return CheckResult(passed=True, comment="no json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="ответ без JSON (возможно обрезан)",
+                           model=model or VISUAL_MODEL, errored=True)
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
-        return CheckResult(passed=True, comment="bad json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="битый JSON в ответе",
+                           model=model or VISUAL_MODEL, errored=True)
     return CheckResult(
-        passed=bool(data.get("passed", True)),
+        passed=bool(data.get("passed", False)),
         comment=str(data.get("comment", "")),
         model=model or VISUAL_MODEL,
     )
@@ -419,22 +627,25 @@ async def quality_ok(still: bytes, *, model: str | None = None) -> CheckResult:
     """
     try:
         answer = await llm.complete_with_images(
-            _QUALITY_QUESTION, [_small(still)], max_tokens=96,
+            _QUALITY_QUESTION, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=model or VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("visual_qc.quality_ok: ошибка ({})", str(exc)[:160])
-        return CheckResult(passed=True, comment=f"qc error: {exc}", model="")
+        return CheckResult(passed=False, comment=f"проверка не отработала: {exc}",
+                           model=model or VISUAL_MODEL, errored=True)
     import json, re
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
-        return CheckResult(passed=True, comment="no json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="ответ без JSON (возможно обрезан)",
+                           model=model or VISUAL_MODEL, errored=True)
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
-        return CheckResult(passed=True, comment="bad json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="битый JSON в ответе",
+                           model=model or VISUAL_MODEL, errored=True)
     return CheckResult(
-        passed=bool(data.get("passed", True)),
+        passed=bool(data.get("passed", False)),
         comment=str(data.get("comment", "")),
         model=model or VISUAL_MODEL,
     )
@@ -473,22 +684,25 @@ async def logic_ok(
             scene_description=scene_description or "(не указано)",
         )
         answer = await llm.complete_with_images(
-            question, [_small(still)], max_tokens=128,
+            question, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=model or VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("visual_qc.logic_ok: ошибка ({})", str(exc)[:160])
-        return CheckResult(passed=True, comment=f"qc error: {exc}", model="")
+        return CheckResult(passed=False, comment=f"проверка не отработала: {exc}",
+                           model=model or VISUAL_MODEL, errored=True)
     import json, re
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
-        return CheckResult(passed=True, comment="no json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="ответ без JSON (возможно обрезан)",
+                           model=model or VISUAL_MODEL, errored=True)
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
-        return CheckResult(passed=True, comment="bad json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="битый JSON в ответе",
+                           model=model or VISUAL_MODEL, errored=True)
     return CheckResult(
-        passed=bool(data.get("passed", True)),
+        passed=bool(data.get("passed", False)),
         comment=str(data.get("comment", "")),
         model=model or VISUAL_MODEL,
     )
@@ -496,26 +710,45 @@ async def logic_ok(
 
 # --- Бренд В Т О в кадре -----------------------------------------------------
 
+# ВНИМАНИЕ: на настоящей банке НЕТ кириллицы. Медальон на крышке — «WORLD
+# TOBACCO ORIGINAL MEXICO», этикетка сбоку — «CIGAR TOBACCO MEXICO» (см.
+# `assets/product/` и правило 8 промпта иллюстратора). «В Т О» — то, как бренд
+# ПРОИЗНОСИТСЯ в закадровом голосе, а не то, что напечатано на банке.
+#
+# Раньше проверка требовала на упаковке надпись «В Т О» кириллицей и была
+# hard-fail. Замер 28.09: банка совпала с эталоном (`jar_authentic` passed), и
+# та же банка забракована за «нет бренда В Т О: текст на этикетке CIGAR TOBACCO
+# MEXICO». То есть проверка требовала того, чего на продукте быть не должно.
+BRAND_ON_PACK = "WORLD TOBACCO ORIGINAL"
+
 _BRAND_QUESTION = (
-    "На изображении — кадр из рекламного ролика кальянного табака.\n"
-    "Сцена требует присутствия бренда «{brand_name}» (упаковка, банка, "
-    "ценник, логотип в кадре).\n\n"
-    "Проверь СТРОГО:\n"
-    "  · есть ли вообще бренд/упаковка/банка в кадре;\n"
-    "  · если есть — название читается, не искажено, нет лишних букв;\n"
-    "  · форма и стиль соответствуют типичной упаковке кальянного табака;\n"
-    "  · нет ли «приклеенного» логотипа, который выбивается по стилю.\n\n"
-    "Если бренда в кадре нет и это требуется — «нет».\n"
-    "Если бренд есть, но искажён или не читается — «нет».\n"
-    "Если бренд есть и выглядит корректно — «да».\n\n"
-    "ВАЖНО: при любом сомнении в читаемости названия — отвечай «нет».\n\n"
+    "На изображении — кадр из рекламного ролика кальянного табака. Сцена "
+    "требует, чтобы в кадре был НАШ продукт: банка табака, коробка, ценник "
+    "или чаша.\n\n"
+    "Как выглядит маркировка нашего продукта:\n"
+    "  · на крышке банки круглый медальон «{brand_name} MEXICO» с красным "
+    "табачным листом;\n"
+    "  · на этикетке сбоку «CIGAR TOBACCO MEXICO»;\n"
+    "  · надписи ЛАТИНСКИЕ. Кириллического «В Т О» на упаковке быть НЕ должно — "
+    "это лишь то, как бренд произносится в закадровом голосе.\n\n"
+    "Отвечай «нет», если:\n"
+    "  · нашего продукта в кадре нет вовсе;\n"
+    "  · название не читается — размыто, обрезано, залито светом.\n\n"
+    "Про ВЕРНОСТЬ написания не думай: искажения («WORLD TOBACC», «WTO», "
+    "«BTO», «V.TO», «ВТО» без пробелов) и чужие логотипы судит отдельная "
+    "проверка подлинности по эталону из каталога. Здесь вопрос только один: "
+    "наш продукт в кадре есть и его маркировку видно.\n\n"
+    "Отвечай «да», если наш продукт в кадре есть и его маркировка корректна.\n\n"
+    "ВАЖНО: если рядом в кадре стоит НАМЕРЕННО безымянная упаковка конкурента "
+    "(сцена сравнения «обычный табак против нашего»), это НЕ нарушение — "
+    "суди только наш продукт.\n\n"
     "Ответь СТРОГО одним JSON-объектом:\n"
     '{{"passed": true/false, "comment": "коротко, что не так"}}'
 )
 
 
 async def brand_visible_ok(
-    still: bytes, brand_name: str = "В Т О", *, model: str | None = None,
+    still: bytes, brand_name: str = BRAND_ON_PACK, *, model: str | None = None,
 ) -> CheckResult:
     """Бренд присутствует в кадре и не искажён (если требуется).
 
@@ -524,22 +757,25 @@ async def brand_visible_ok(
     try:
         question = _BRAND_QUESTION.format(brand_name=brand_name)
         answer = await llm.complete_with_images(
-            question, [_small(still)], max_tokens=96,
+            question, [_small(still)], max_tokens=_JSON_TOKENS,
             image_mime="image/jpeg", model=model or VISUAL_MODEL,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("visual_qc.brand_visible_ok: ошибка ({})", str(exc)[:160])
-        return CheckResult(passed=True, comment=f"qc error: {exc}", model="")
+        return CheckResult(passed=False, comment=f"проверка не отработала: {exc}",
+                           model=model or VISUAL_MODEL, errored=True)
     import json, re
     match = re.search(r"\{[\s\S]*\}", answer)
     if not match:
-        return CheckResult(passed=True, comment="no json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="ответ без JSON (возможно обрезан)",
+                           model=model or VISUAL_MODEL, errored=True)
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
-        return CheckResult(passed=True, comment="bad json", model=model or VISUAL_MODEL)
+        return CheckResult(passed=False, comment="битый JSON в ответе",
+                           model=model or VISUAL_MODEL, errored=True)
     return CheckResult(
-        passed=bool(data.get("passed", True)),
+        passed=bool(data.get("passed", False)),
         comment=str(data.get("comment", "")),
         model=model or VISUAL_MODEL,
     )

@@ -40,7 +40,12 @@ _VOICE_SETTINGS: dict[str, dict[str, float]] = {
     # профиля — stability=0.85, style=0.0 (sett_3.mp3 одобрен заказчиком
     # 20.09 после сравнения 4 вариантов). similarity_boost 0.80 держит
     # узнаваемость тембра при максимальной ровности подачи.
-    "narrator":   {"stability": 0.85, "style": 0.0,  "similarity_boost": 0.80, "use_speaker_boost": True},
+    # 30.09: диктор — WTO-Mikhail (a2cWmGM4AUuNsHwInFjF) на eleven_v4. Профиль
+    # оставлен как есть: сверка на слух через аудио-модель прошла на нём чисто
+    # (метки U+0301 голос слушается, «Вэ-Тэ-О» читает тремя буквами, «сорока
+    # трёх» в родительном, «себестоимость» без разрыва). stability 1.0 пробовали
+    # рядом — на правилах не выиграл, а подача суше.
+    "narrator":   {"stability": 0.78, "style": 0.15, "similarity_boost": 0.80, "use_speaker_boost": True},
 }
 _DEFAULT_VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
 
@@ -51,6 +56,9 @@ def _settings_for(model: str, voice_settings: dict[str, float]) -> dict[str, flo
     У v3 stability — три режима, а не шкала: 0 (creative), 0.5 (natural),
     1 (robust); любое другое значение API отбивает. Наши 0.55–0.78 округляем
     к ближайшему режиму, остальные поля v3 принимает как есть.
+
+    У v4 stability снова шкала: замер 30.09 — 0.5 и 0.78 дают разный звук,
+    оба принимаются с кодом 200, поэтому квантование сюда не распространяем.
     """
     if not model.startswith("eleven_v3"):
         return voice_settings

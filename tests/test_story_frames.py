@@ -79,7 +79,11 @@ def test_second_person_is_removed() -> None:
     frame = _frame(_shot(
         "The hookah master sits on a couch across from a guest in soft focus, "
         "one hand resting on the table."))
-    assert "guest" not in frame.look
+    # 29.09: второго человека больше не вычёркиваем — по решению заказчика.
+    # Правило `_CROWD` убирало ровно то, чего `story.md` требует для живости, и
+    # ролики выходили предметной съёмкой. Запрет крупного плана лица остаётся.
+    assert "guest" in frame.look
+    assert story._SAME_MAN in frame.look, "человек в кадре — продавец с фотографии"
 
 
 def test_drop_clauses_keeps_the_rest_of_the_sentence() -> None:
@@ -197,6 +201,26 @@ def test_every_frame_asks_for_an_empty_room_and_clear_air() -> None:
         assert story._EMPTY_ROOM in _frame(_shot(image)).look
 
 
+def test_screens_off_only_where_a_room_is_visible() -> None:
+    """Требование «все экраны выключены» — только кадрам с комнатой.
+
+    Замер 28.09: дописка шла в каждый кадр, и крупные планы калькулятора и
+    диаграммы на бумаге получали в промпт телевизоры, которых сцена не
+    предполагала. Генератор рисовал синий огонёк дежурного режима, а
+    `matches_speech` и `logic` судят кадр против промпта — кадры 4 и 5 падали
+    только на этом. Синее и зелёное из ролика всё равно убирает `_GRADE`.
+    """
+    room = _frame(_shot("Wide shot of an upscale hookah lounge interior with warm "
+                        "pendant lamps over the counter.")).look
+    assert story._SCREENS_OFF in room
+
+    close_up = _frame(_shot("Tightly framed view of a calculator showing a large "
+                            "number, warm desk lamp light, blurred background.")).look
+    assert story._SCREENS_OFF not in close_up
+    # Тишина в кадре и чистый воздух нужны и крупному плану.
+    assert story._EMPTY_ROOM in close_up
+
+
 def test_lone_hand_is_the_master_s() -> None:
     """Рука без лица выходила в белом рукаве, с маникюром и кольцами."""
     frame = _frame(_shot("A close view: a hand places a SMALL GLASS jar on the bar.",
@@ -244,7 +268,7 @@ def test_lounge_word_alone_does_not_add_a_hookah() -> None:
 
 def test_warm_light_only_and_no_green_on_the_face() -> None:
     """Зелёные блики на лице мастера в уроке 58 приходили со снимка бара."""
-    assert "warm amber lamps" in story._EMPTY_ROOM
+    assert "warm amber lamps" in story._SCREENS_OFF
     names = [p.name for p in story.LOCATION_DIR.glob("*.jpg")]
     assert "lounge_2.jpg" not in names
 
@@ -355,3 +379,123 @@ def test_shot_already_animated_draws_no_new_still(monkeypatch, tmp_path) -> None
     (tmp_path / "raw_00.mp4").write_bytes(b"clip")
     shot = _shot("A close view of a SMALL GLASS jar on a table.", product=True)
     asyncio.run(story._shot_clip(shot, 5.0, tmp_path))
+
+
+def test_counting_shot_keeps_its_stacks() -> None:
+    """В кадре-сравнении стопка чаш — довод ролика, её не вычёркиваем.
+
+    Полный прогон 29.09: планы «из килограмма выходит сорок три чаши» и «сто
+    двадцать пять чаш» сценарист написал по инструкции `story.md` — две стопки
+    разной высоты. Правило `_MANY` вырезало обе, и в модель ушёл хвост фразы:
+    «вокруг полки простые картонные коробки». Заказчик увидел на 26–33 секундах
+    коробки под текст про чаши, а `matches_speech` смолчала — она сверяет кадр
+    с промптом, где коробки к тому моменту и были заказаны.
+    """
+    shot = _shot("A dark shelf. A squat stack of ten dark ceramic bowls stands on "
+                 "the left. Around the shelf: plain cardboard boxes.")
+    shot.text = "Из килограмма обычного табака выходит сорок три чаши."
+    frame = _frame(shot)
+    assert "stack of ten dark ceramic bowls" in frame.look
+    # Размножаться стопке запрещаем там, где она росла — в оживлении.
+    assert story._NO_MULTIPLY in frame.motion
+
+
+def test_ordinary_shot_still_loses_its_stacks() -> None:
+    """Вне кадра-сравнения правило работает как прежде: одна чаша, один кальян."""
+    shot = _shot("A squat stack of ten dark ceramic bowls stands on the bar. "
+                 "Around it: a dark wood panel.")
+    shot.text = "Мастер готовит чашу для гостя."
+    frame = _frame(shot)
+    assert "stack of ten dark ceramic bowls" not in frame.look
+    assert story._NO_MULTIPLY not in frame.motion
+
+
+def test_final_video_is_yuv420p() -> None:
+    """Готовый ролик обязан быть в yuv420p, иначе его не открыть.
+
+    `huesaturation` в цветокоррекции отдаёт yuv444p, и libx264 кодировал
+    профиль «High 4:4:4 Predictive». У отдельных планов формат задавался явно,
+    у финальной склейки — нет. 29.09: QuickTime отказался открывать готовый
+    ролик, и так выходил КАЖДЫЙ ролик конвейера, а не только этот.
+    """
+    import inspect
+
+    src = inspect.getsource(story._assemble)
+    assert "format=yuv420p" in src
+    # Именно в конце цепочки: после цветокоррекции и затемнений.
+    chain = src[src.index("_GRADE"):]
+    assert chain.index("format=yuv420p") > chain.index("fade=t=out")
+
+
+def test_motion_allows_people_to_move() -> None:
+    """Дописка про неизменность кадра не должна запрещать движение.
+
+    Заказчик 29.09 о готовом ролике: «не видно людей вообще, кажется что ты
+    просто фотки увеличиваешь». Причина — `_STEADY` уходил в каждое задание на
+    оживление со словами «everything keeps its place from the first frame to
+    the last», а дефолтное движение было «very slow push-in». Запреты
+    (ничего не множится, дыма нет, свет ровный) остаются.
+    """
+    assert "Nothing multiplies" in story._STEADY
+    assert "air stays clear" in story._STEADY
+    assert "People, hands and the camera do move" in story._STEADY
+    assert "keeps its place" not in story._STEADY
+    # Дефолт движения — действие, а не зум по фотографии.
+    assert "push-in" not in story._DEFAULT_MOTION
+    assert "camera drifts" in story._DEFAULT_MOTION
+
+
+def test_lint_fixes_what_it_can_and_blocks_the_rest() -> None:
+    """Линтер сценария чинит то, для чего знает замену, и валит остальное.
+
+    Прогон 29.09 по сценарию «выявление боли» встал на E002 «— это», хотя
+    замена известна и однозначна: тире между словами синтез читает резкой
+    отбивкой. Падать на том, что чинится само, — терять сценарий впустую.
+    """
+    fixed = story._lint_narration("Выявление боли — это не допрос.")
+    assert "—" not in fixed
+    assert "допрос" in fixed
+
+
+def test_comparison_is_one_frame_not_a_collage() -> None:
+    """«Слева одно, справа другое» модель рисует коллажем со швом.
+
+    Ролик 29.09, план 5: пакет слева, кальян справа, между ними граница кадра —
+    зритель видит монтаж, а не сцену. Дописка требует один снимок одной комнаты.
+    """
+    frame = _frame(_shot("Split composition. Left side: a plain tobacco pack. "
+                         "Right side: the hookah on the same table."))
+    assert story._ONE_SCENE in frame.look
+    assert "no split screen" in frame.look
+    # Обычный кадр дописку не получает.
+    plain = _frame(_shot("A dark wooden table with a single hookah bowl on it."))
+    assert story._ONE_SCENE not in plain.look
+
+
+def test_medallion_never_says_extract() -> None:
+    """На медальоне MEXICO. Генератор писал «ORIGINAL EXTRACT» (ролик 29.09)."""
+    frame = _frame(_shot("A SMALL GLASS jar on the bar.", product=True))
+    assert "never the word EXTRACT" in frame.look
+
+
+def test_gestures_and_people_survive_outside_product_shots() -> None:
+    """Вне товарного плана жесты и второй человек остаются в задании.
+
+    Оба запрета писались по жалобам 10–12.09, и обе были про кадр с банкой.
+    Вне таких кадров они вычёркивали то, чего `story.md` требует для живости, и
+    ролик выходил предметной съёмкой (заказчик 29.09).
+    """
+    frame = _frame(_shot(
+        "The hookah master stands behind the bar, gesturing with one hand while a "
+        "guest waits across from him. On the bar: a notebook."))
+    assert "gesturing" in frame.look
+    assert "guest" in frame.look
+
+    # В товарном плане оба по-прежнему вычёркиваются: «мужчина разговаривает с
+    # банкой» и «за мастером сидит второй человек» — жалобы именно оттуда.
+    product = _frame(_shot(
+        "The master leans forward with one hand extended in a questioning gesture "
+        "while a guest watches. On the table: a SMALL 20-gram GLASS jar.",
+        product=True))
+    assert "questioning" not in product.look
+    assert "guest" not in product.look

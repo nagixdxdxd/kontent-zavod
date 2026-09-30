@@ -171,3 +171,43 @@ def test_result_has_required_fields():
     assert len(r.variant) > 0
     # rule — машинное имя (snake_case)
     assert "_" in r.rule or r.rule.startswith("bto")
+
+
+# --- Никакой разметки и цифр в вариантах (29.09) ----------------------------
+
+def test_no_variant_smuggles_markup_or_digits():
+    """Вариант замены не имеет права нести в текст теги и цифры.
+
+    Полный прогон ролика 29.09 не дал ни одного чистого дубля за 10 попыток.
+    Причина — три варианта с audio-тегами и один с числовыми индексами:
+      · ElevenLabs тег не исполняет, а проговаривает — в расшифровке «-break»,
+        и дубль валит `extra_words`;
+      · `voice_qc.numbers` вычитывает из `time="1.0s"` числа 1 и 0, и сверка
+        чисел не сходится уже никогда;
+      · формы с тегом нет в `_BTO_PATTERNS`, поэтому следующая попытка бренд
+        не находит — испорченный текст доживает до последнего дубля.
+    """
+    from app.voice_check.bto_specialist import _VARIANTS
+    from app.voice_qc import numbers
+
+    for rule, replace, _ in _VARIANTS:
+        assert "<" not in replace and ">" not in replace, f"{rule}: разметка в варианте"
+        assert not any(ch.isdigit() for ch in replace), f"{rule}: цифры в варианте"
+        spoken = f"{replace}: восемь грамм на чашу"
+        assert numbers(spoken) == [8], f"{rule}: вариант добавил числа в дубль"
+
+
+def test_every_variant_is_findable_again():
+    """После замены бренд должен оставаться узнаваемым для следующей попытки.
+
+    Иначе `apply_bto_specialist` вернёт None, перебор встанет, и текст с
+    неудачным вариантом уедет во все оставшиеся дубли.
+    """
+    from app.voice_check.bto_specialist import _VARIANTS, apply_bto_specialist
+
+    for i, (rule, _, _) in enumerate(_VARIANTS, 1):
+        text = "Кальянный табак В Т О, восемь грамм."
+        applied = apply_bto_specialist(text, i)
+        assert applied is not None, f"{rule}: вариант не применился"
+        nxt = apply_bto_specialist(applied.new_text, 1)
+        assert nxt is not None, f"{rule}: после замены бренд больше не находится"

@@ -15,9 +15,15 @@ from app.visual_qc import CheckResult
 # ---------------------------------------------------------------------------
 
 def _patch_all_checks(monkeypatch, results: dict[str, CheckResult]) -> None:
-    """Подменяет все 5 проверок visual_qc на заранее заданные CheckResult.
+    """Подменяет все проверки visual_qc на заранее заданные CheckResult.
 
-    results: dict с ключами matches_speech/brand/atmosphere/quality/logic.
+    results: dict с ключами matches_speech/brand/atmosphere/jar_authentic/
+    numbers/quality/logic.
+
+    `jar_authentic` и `numbers` (28.09) мокаются как прошедшие, даже если тест
+    их не упомянул. Обе уходят в сеть, а `jar_authentic` ещё и стоит в
+    `scene_reviewer_hard_fail`: незамоканная, она падает на разборе фейковых
+    байтов кадра и валит тест не на том, что тот проверяет.
     """
     if "matches_speech" in results:
         monkeypatch.setattr(
@@ -44,6 +50,14 @@ def _patch_all_checks(monkeypatch, results: dict[str, CheckResult]) -> None:
             scene_reviewer, "logic_ok",
             _make_async(results["logic"]),
         )
+    monkeypatch.setattr(
+        scene_reviewer, "jar_authentic_ok",
+        _make_async(results.get("jar_authentic") or _ok("jar ok")),
+    )
+    monkeypatch.setattr(
+        scene_reviewer, "numbers_shown_ok",
+        _make_async(results.get("numbers") or _ok("numbers ok")),
+    )
 
 
 def _make_async(result: CheckResult):
@@ -66,7 +80,7 @@ def _fail(comment: str, model: str = "mock") -> CheckResult:
 
 @pytest.mark.asyncio
 async def test_all_pass_gives_full_score(monkeypatch):
-    """Все 5 проверок прошли → score=1.0, ok=True."""
+    """Все проверки прошли → score=1.0, ok=True."""
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok("speech ok"),
         "brand": _ok("brand ok"),
@@ -109,10 +123,13 @@ async def test_disabled_returns_ok_without_checks(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_one_fail_lowers_score_below_threshold(monkeypatch):
-    """Только atmosphere fail → score=0.85 < порога 1.0 → ok=False.
+    """Только atmosphere fail → score=0.89 < порога 1.0 → ok=False.
 
     20.09 v3: при пороге 1.0 один любой fail = reshoot. Раньше (0.85)
     этот случай проходил на грани — теперь ужесточено.
+
+    28.09: вес atmosphere 0.15 → 0.10, а сумма весов присутствующих проверок
+    0.88 (без `numbers` — в речи нет чисел), поэтому потеря 0.10/0.88 = 0.11.
     """
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok(),
@@ -125,8 +142,8 @@ async def test_one_fail_lowers_score_below_threshold(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="уютный вечер", requires_brand=True,
     )
-    assert report.score == pytest.approx(0.85, abs=0.05)
-    assert report.ok is False  # 0.85 < 1.0
+    assert report.score == pytest.approx(0.89, abs=0.02)
+    assert report.ok is False  # 0.89 < 1.0
     assert len(report.failed_checks) == 1
     assert report.recommended_nudge != ""
 
@@ -145,7 +162,7 @@ async def test_multiple_fails_below_threshold(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="уютный вечер", requires_brand=True,
     )
-    # Потеряли 0.30 + 0.25 = 0.55 → score ≈ 0.45
+    # Потеряли (0.24 + 0.18) / 0.88 = 0.48 → score ≈ 0.52
     assert report.ok is False
     assert report.score < 0.75
     assert len(report.failed_checks) == 2
@@ -200,7 +217,10 @@ async def test_all_pass_empty_nudge(monkeypatch):
 @pytest.mark.asyncio
 async def test_skip_checks_with_empty_inputs(monkeypatch):
     """Без speech/visual_prompt/genre/brand — пропускаем эти проверки."""
-    called = {"matches_speech": 0, "atmosphere": 0, "brand": 0, "quality": 0, "logic": 0}
+    called = {
+        "matches_speech": 0, "atmosphere": 0, "brand": 0, "quality": 0,
+        "logic": 0, "jar_authentic": 0, "numbers": 0,
+    }
 
     async def _track(name):
         async def _fn(*a, **kw):
@@ -213,6 +233,8 @@ async def test_skip_checks_with_empty_inputs(monkeypatch):
     monkeypatch.setattr(scene_reviewer, "atmosphere_ok", await _track("atmosphere"))
     monkeypatch.setattr(scene_reviewer, "quality_ok", await _track("quality"))
     monkeypatch.setattr(scene_reviewer, "logic_ok", await _track("logic"))
+    monkeypatch.setattr(scene_reviewer, "jar_authentic_ok", await _track("jar_authentic"))
+    monkeypatch.setattr(scene_reviewer, "numbers_shown_ok", await _track("numbers"))
 
     report = await scene_reviewer.review_scene(
         b"\x00",  # нет speech, нет visual_prompt, нет genre, нет requires_brand
@@ -222,6 +244,8 @@ async def test_skip_checks_with_empty_inputs(monkeypatch):
     assert called["atmosphere"] == 0     # пропущен
     assert called["quality"] == 1        # всегда
     assert called["logic"] == 1          # всегда (использует visual_prompt или speech)
+    assert called["jar_authentic"] == 1  # всегда: спрашивает «если банка есть, наша ли»
+    assert called["numbers"] == 0        # пропущен: в речи нет чисел
     assert report.ok
 
 
@@ -342,7 +366,7 @@ async def test_hard_fail_on_brand(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_minor_fail_alone_below_threshold(monkeypatch):
-    """Только quality fail → score=0.85, порог 1.0 → ok=False.
+    """Только quality fail → score=0.89, порог 1.0 → ok=False.
 
     20.09 v3: порог 1.0 ловит любой одиночный fail.
     """
@@ -357,13 +381,13 @@ async def test_minor_fail_alone_below_threshold(monkeypatch):
         b"\x00", speech="x", visual_prompt="y",
         genre="премиум-атмосфера", requires_brand=True,
     )
-    assert report.score == pytest.approx(0.85, abs=0.05)
-    assert report.ok is False  # 0.85 < 1.0
+    assert report.score == pytest.approx(0.89, abs=0.02)
+    assert report.ok is False  # 0.89 < 1.0
 
 
 @pytest.mark.asyncio
 async def test_two_minor_fails_below_threshold(monkeypatch):
-    """Два минорных fail → score=0.70 → ниже порога 0.85."""
+    """Два минорных fail → score ≈ 0.77 → ниже порога 1.0."""
     _patch_all_checks(monkeypatch, {
         "matches_speech": _ok(),
         "brand": _ok(),
@@ -444,46 +468,21 @@ def test_select_best_candidate_empty():
 
 @pytest.mark.asyncio
 async def test_best_of_n_one_ok_one_fail(monkeypatch):
-    """Симуляция Best-of-N: один кандидат ok, другой fail — выбираем ok.
-
-    Используем раздельные моки: первый кандидат — все fail, второй — все ok.
-    """
-    which = {"i": 0}
-
-    def _make_fail():
-        async def _fn(*args, **kwargs):
-            which["i"] += 1
-            return CheckResult(passed=False, comment="fail", model="mock")
-        return _fn
-
-    def _make_ok():
-        async def _fn(*args, **kwargs):
-            which["i"] += 1
-            return CheckResult(passed=True, comment="ok", model="mock")
-        return _fn
-
-    async def _pick(still: bytes):
-        """Возвращает «правильный» мок в зависимости от того, какой кандидат проверяется."""
-        # Логика: candidates=[b"\x01", b"\x02"]. review_candidates делает gather
-        # по 5 проверок × 2 кандидатов = 10 вызовов параллельно, НЕ последовательно.
-        # Поэтому переключаем по still (b"\x01" → fail, b"\x02" → ok).
-        # Но мы не видим still в проверках. Поэтому используем глобальный счётчик:
-        # первые 5 вызовов = кандидат 1, следующие 5 = кандидат 2.
-        pass
-
-    # Проще: используем side_effect через список.
-    call_idx = {"i": 0}
-
-    async def _dispatched(*args, **kwargs):
-        call_idx["i"] += 1
-        # 1-5: кандидат 1 (b"\x01"), 6-10: кандидат 2 (b"\x02").
-        if call_idx["i"] <= 5:
-            return CheckResult(passed=False, comment="fail-1", model="mock")
-        return CheckResult(passed=True, comment="ok-2", model="mock")
+    """Симуляция Best-of-N: один кандидат ok, другой fail — выбираем ok."""
+    # Различаем кандидатов по самому кадру: он первый позиционный аргумент у
+    # каждой проверки. По счётчику вызовов было нельзя — review_candidates
+    # делает gather по всем кандидатам, и порядок вызовов не гарантирован.
+    async def _dispatched(still, *args, **kwargs):
+        passed = still == b"\x02"
+        return CheckResult(
+            passed=passed, comment="ok-2" if passed else "fail-1", model="mock",
+        )
 
     monkeypatch.setattr(scene_reviewer, "matches_speech", _dispatched)
     monkeypatch.setattr(scene_reviewer, "brand_visible_ok", _dispatched)
     monkeypatch.setattr(scene_reviewer, "atmosphere_ok", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "jar_authentic_ok", _dispatched)
+    monkeypatch.setattr(scene_reviewer, "numbers_shown_ok", _dispatched)
     monkeypatch.setattr(scene_reviewer, "quality_ok", _dispatched)
     monkeypatch.setattr(scene_reviewer, "logic_ok", _dispatched)
 
@@ -492,8 +491,8 @@ async def test_best_of_n_one_ok_one_fail(monkeypatch):
         candidates, speech="x", visual_prompt="y",
         genre="премиум", requires_brand=True,
     )
-    # candidates[0] — все 5 fail → ok=False
-    # candidates[1] — все 5 ok → ok=True
+    # candidates[0] — все проверки fail → ok=False
+    # candidates[1] — все проверки ok → ok=True
     assert results[0].ok is False
     assert results[1].ok is True
     best = scene_reviewer.select_best_candidate(results)
