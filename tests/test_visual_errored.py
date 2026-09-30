@@ -510,13 +510,14 @@ def test_authenticity_ignores_the_nameless_competitor_pack() -> None:
 # --- Цифры в кадре: только вне товарных планов (29.09) ----------------------
 
 def test_numbers_not_required_in_product_shots(monkeypatch) -> None:
-    """В товарном плане надписи запрещены — проверку чисел там не зовём.
+    """Кадр не спрашивают за цифру, которую он рисовать не обязан.
 
-    `story.md` запрещает реквизит с текстом там, где в кадре банка: модель
-    пишет на табличках по-английски и с ошибками рядом с нашей этикеткой.
-    Проверка `numbers` требовала обратного, и кадры 2 и 6 замеров 28–29.09
-    падали на требовании, которое сценаристу запрещено выполнять. Решение
-    заказчика 29.09: цифры вне товарных планов.
+    Было два слоя истории. 29.09: в товарном плане надписи запрещены — модель
+    пишет на табличках по-английски и с ошибками рядом с нашей этикеткой, и
+    кадры 2 и 6 падали на требовании, которое сценаристу запрещено выполнять.
+    30.09: числа вообще ушли из кадра в слой поверх картинки
+    (`app/montage/titles.py`), и пока `story_titles` включён, спрашивать кадр
+    не за что вовсе.
     """
     import asyncio
 
@@ -537,27 +538,37 @@ def test_numbers_not_required_in_product_shots(monkeypatch) -> None:
     monkeypatch.setattr(scene_reviewer, "numbers_shown_ok", _numbers)
 
     speech = "Обойдётся в двести девяносто девять рублей сырья."
+
+    # Слой надписей включён — цифру рисует код, кадр за неё не отвечает.
+    asyncio.run(scene_reviewer.review_scene(
+        b"\x00", speech=speech, visual_prompt="chalkboard", requires_brand=False))
+    assert called["numbers"] == 0, "со слоем надписей цифра в кадре не нужна"
+
+    # Слой выключен — возвращается прежнее поведение: вне товарного плана
+    # цифра обязана быть в кадре, в товарном по-прежнему запрещена.
+    monkeypatch.setattr(scene_reviewer.settings, "story_titles", False)
     asyncio.run(scene_reviewer.review_scene(
         b"\x00", speech=speech, visual_prompt="jar", requires_brand=True))
     assert called["numbers"] == 0, "в товарном плане надпись с цифрой запрещена"
 
     asyncio.run(scene_reviewer.review_scene(
         b"\x00", speech=speech, visual_prompt="chalkboard", requires_brand=False))
-    assert called["numbers"] == 1, "вне товарного плана цифра обязана быть в кадре"
+    assert called["numbers"] == 1, "без слоя надписей цифра обязана быть в кадре"
 
 
-def test_story_prompt_asks_for_the_key_number() -> None:
-    """Правило про цифры живёт в том промпте, по которому пишутся story-кадры.
+def test_story_prompt_forbids_numbers_drawn_inside_the_frame() -> None:
+    """Сценарист больше не заказывает цифру в кадре — её рисует слой поверх.
 
-    Вчерашняя правка ушла в `illustrator.md`, а его story-пайплайн не читает:
-    он обслуживает аватарные сцены. Сценарист story берёт `story.md`.
+    Правило живёт в `story.md`: именно этот промпт читает story-пайплайн,
+    `illustrator.md` обслуживает аватарные сцены. Заказчик 30.09 назвал
+    прежнюю подачу несовременной — «244000» от руки в блокноте, мел на доске.
     """
     from app.agents._utils import load_prompt
     prompt = load_prompt("story")
-    assert "Ключевая цифра — написана в кадре" in prompt
-    assert "число от ста" in prompt
-    assert "Не больше двух чисел на кадр" in prompt
-    assert "В товарный план (с банкой) надпись не ставится вовсе" in prompt
+    assert "Цифры в кадре не пишем" in prompt
+    assert "Не проси модель писать числа в кадре" in prompt
+    assert "разводить банку и цифру по разным планам" in prompt
+    assert "Ключевая цифра — написана в кадре" not in prompt
 
 
 def test_matches_speech_judges_measurable_claims() -> None:

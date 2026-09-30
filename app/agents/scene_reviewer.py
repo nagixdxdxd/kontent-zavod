@@ -234,7 +234,10 @@ async def review_scene(
     # цифру значило требовать нарушения собственного правила — кадры 2 и 6
     # замеров 28–29.09 падали именно на этом. Решение заказчика 29.09: цифры
     # вне товарных планов, а банку и цифру разводить по разным планам.
-    _nums = [] if requires_brand else _numbers_in(speech)
+    # Со слоем надписей (30.09) числа рисует код поверх картинки, а из
+    # промпта требование убрано — спрашивать за него кадр больше нельзя.
+    _nums = ([] if requires_brand or settings.story_titles
+             else _numbers_in(speech))
     if _nums:
         r = await numbers_shown_ok(still, _nums)
         r.name = "numbers"

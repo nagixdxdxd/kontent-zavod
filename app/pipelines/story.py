@@ -36,6 +36,7 @@ from app.db.models import Asset, AssetKind, Task, TaskStatus
 from app.db.session import get_session
 from app.integrations import media, whisperx
 from app.voice_qc import _tokens as speech_tokens
+from app.montage import titles
 from app.montage.ffmpeg import probe, run_checked
 from app.pipelines.status import mark
 from app.pipelines.steps import step_mark_review, step_transcribe
@@ -71,7 +72,13 @@ CHARS_PER_SEC = 14.0
 # заказе «по потолку» он писал по тридцать слов, и девять планов из
 # четырнадцати в уроке 54 вылезли за десять секунд — их пришлось бы снимать
 # дважды одним и тем же кадром.
-COMFORT_SHOT_SEC = 8.0
+#
+# 30.09: было 8.0 — и это ровно тот темп, на который жаловался заказчик
+# («нужно делать более частую смену кадров, не нужно застревать на долгих
+# движениях»). Замер по готовым роликам: `story_boli2` — 8 планов на 57 с,
+# средний 7.2 с; `story_newrules` — 8 на 51 с, средний 6.4 с. При пяти
+# секундах минута набирает 16 планов вместо 11, средний план 4.6 с.
+COMFORT_SHOT_SEC = 5.0
 # Kling принимает только эти длительности.
 _ALLOWED_CLIP_SEC = (5, 10)
 
@@ -166,10 +173,11 @@ _WRONG_PACKING = re.compile(
 # Как забивают на самом деле — снято на камеру 30.06, клип cam1/C0388: банку
 # наклоняют над чашей, табак ложится сам, второй рукой его разравнивают пальцами
 # и шилом вровень с бортиком. Никто ничего не приминает.
-_RIGHT_PACKING = ("Fingers lay small pinches of tobacco loosely into the bowl straight from "
-                  "the tilted jar, then level it flush with the rim with fingertips or a "
+_RIGHT_PACKING = ("Fingers lay small pinches of tobacco loosely into the ring-shaped "
+                  "trough around the raised gold centre of the bowl, straight from the "
+                  "tilted jar, then level it flush with the rim with fingertips or a "
                   "thin pick, leaving it airy. No tamping, no stuffing, no pressing down, "
-                  "no heaping mound above the rim.")
+                  "no heaping mound above the rim, and nothing laid over the gold centre.")
 # Купюры модель рисует только долларами (ролик 54: три плана с долларами при
 # рублях в тексте), а рубли с кириллицей нарисовать не умеет. Деньги в кадре
 # заменяем весами с гирьками — предметом без надписей.
@@ -364,7 +372,17 @@ _EIGHT_GRAMS = ("Any hookah bowl in the frame stands upright with its gold base 
                 "on its side. To show the tobacco inside, the camera looks down into the "
                 "bowl from above. The bowl holds only a small 8-gram portion: a thin "
                 "airy layer of tobacco lying below the rim, the dark ceramic rim visible "
-                "all around it.")
+                "all around it. "
+                # Заказчик 30.09 по пробе LoRA: «он должен вокруг забивать, а не
+                # вовнутрь». На чаше ВТО в середине дна стоит золотая розетка с
+                # открытым отверстием (снято: cam1/C0389, C0388), табак лежит
+                # кольцом в жёлобе вокруг неё. Модель насыпала кучу в центр,
+                # потому что про сам центр здесь не было сказано ничего.
+                "At the centre of the bowl floor stands a raised gold rosette with an "
+                "open hole in its middle. The tobacco fills the whole ring-shaped trough "
+                "around that rosette, from its gold edge outwards; only the gold "
+                "rosette and its open hole stay clear of tobacco, standing proud at the "
+                "centre and fully visible from above.")
 
 
 def _drop_sentences(text: str, bad: re.Pattern[str]) -> str:
@@ -1131,12 +1149,18 @@ async def _shot_clip(shot: Shot, seconds: float, work: Path) -> Path:
 _GRADE = "huesaturation=colors=g+c+b:saturation=-1:strength=20"
 
 
-async def _assemble(parts: list[Path], voice: Path, total: float, work: Path) -> bytes:
+async def _assemble(parts: list[Path], voice: Path, total: float, work: Path,
+                    *, texts: list[str] | None = None,
+                    durs: list[float] | None = None) -> bytes:
     lst = work / "_parts.txt"
     lst.write_text("".join(f"file '{p}'\n" for p in parts))
     silent = work / "_silent.mp4"
     await run_checked("ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
                       "-i", str(lst), "-c", "copy", str(silent))
+
+    # Номер раздела и цифра из речи — поверх картинки, а не внутри кадра.
+    over = titles.build(texts, durs) if texts and durs else ""
+    over = f"{over}," if over else ""
 
     out = work / "story.mp4"
     fade_out_at = max(0.0, total - settings.story_fade_out_sec)
@@ -1158,7 +1182,7 @@ async def _assemble(parts: list[Path], voice: Path, total: float, work: Path) ->
         # («файл содержит медиаданные, несовместимые с QuickTime Player»),
         # и это же роняет воспроизведение на iOS и в мессенджерах. Проверено
         # 29.09 на story_newrules.mp4.
-        "-vf", f"{hold}{_GRADE},fade=t=in:st=0:d={settings.story_fade_in_sec},"
+        "-vf", f"{hold}{_GRADE},{over}fade=t=in:st=0:d={settings.story_fade_in_sec},"
                f"fade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec},"
                f"format=yuv420p",
         "-af", f"afade=t=out:st={fade_out_at:.2f}:d={settings.story_fade_out_sec},apad",
@@ -1303,7 +1327,8 @@ async def _shoot_all(shots: list[Shot], durs: list[float], voice: Path, total: f
     parts = list(await asyncio.gather(
         *(_one(s, d) for s, d in zip(shots, durs, strict=True))
     ))
-    return await _assemble(parts, voice, total, work), total
+    return await _assemble(parts, voice, total, work,
+                           texts=[s.text for s in shots], durs=list(durs)), total
 
 
 async def run_story_pipeline(task_id: int) -> None:

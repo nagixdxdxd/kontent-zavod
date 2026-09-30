@@ -499,3 +499,20 @@ def test_gestures_and_people_survive_outside_product_shots() -> None:
         product=True))
     assert "questioning" not in product.look
     assert "guest" not in product.look
+
+
+def test_tobacco_rings_the_gold_centre_of_the_bowl() -> None:
+    """Заказчик 30.09 по пробе: «он должен вокруг забивать, а не вовнутрь».
+
+    На чаше ВТО в середине дна стоит золотая розетка с открытым отверстием
+    (снято: cam1/C0389, C0388), табак лежит кольцом в жёлобе вокруг неё. Пока
+    про сам центр в задании не говорилось ничего, модель насыпала кучу в
+    середину — и это тот самый брак, на который жаловался заказчик.
+    """
+    frame = _frame(_shot(
+        "Top-down view of a matte black ceramic hookah bowl, warm amber light.",
+        "Fingers pack the tobacco into the bowl, one continuous take."))
+    assert "raised gold rosette" in frame.look
+    assert "from its gold edge outwards" in frame.look
+    assert "stay clear of tobacco" in frame.look
+    assert "nothing laid over the gold centre" in frame.motion
