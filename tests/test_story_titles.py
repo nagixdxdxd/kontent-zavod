@@ -95,3 +95,22 @@ def test_measurable_rule_softens_with_the_titles_layer(monkeypatch: pytest.Monke
 
     strict = visual_qc._MEASURABLE_STRICT
     assert "написанное число" in strict, "без слоя надписей правило прежнее"
+
+
+def test_jar_check_judges_only_what_the_angle_shows() -> None:
+    """Деталь, невидимую при этом ракурсе, нельзя считать отсутствующей.
+
+    У нашей чаши золотая роспись идёт по НОЖКЕ (эталон
+    assets/product/bowl_in_use.jpg). Кадр сверху ножку не показывает физически,
+    и 30.09 проверка забраковала его три попытки подряд за «отсутствие
+    фирменной золотой росписи». Модель рисовала верно — требование было
+    невыполнимым.
+    """
+    from app.visual_qc import _AUTH_QUESTION
+
+    assert "СУДИ ТОЛЬКО ТО, ЧТО ВИДНО В КАДРЕ" in _AUTH_QUESTION
+    assert "показать не может, отсутствующей НЕ считается" in _AUTH_QUESTION
+    # Описание эталона тоже поправлено: роспись по ножке, а не по корпусу.
+    assert "по НОЖКЕ" in _AUTH_QUESTION
+    # Строгость к чужому предмету остаётся.
+    assert "он не наш" in _AUTH_QUESTION

@@ -260,7 +260,10 @@ def test_bowl_judged_as_strictly_as_jar() -> None:
     from app.visual_qc import _AUTH_QUESTION
     assert "эталон нашей ЗАБИВОЧНОЙ ЧАШИ" in _AUTH_QUESTION
     assert "Чаша судится так же строго" in _AUTH_QUESTION
-    assert "без золотой росписи" in _AUTH_QUESTION
+    assert "без золотого декора" in _AUTH_QUESTION
+    # Но строгость не распространяется на то, чего ракурс не показывает:
+    # роспись идёт по ножке, и кадр сверху её показать не может.
+    assert "СУДИ ТОЛЬКО ТО, ЧТО ВИДНО В КАДРЕ" in _AUTH_QUESTION
 
 
 def test_both_references_are_sent() -> None:
