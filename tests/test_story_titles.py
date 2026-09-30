@@ -59,3 +59,19 @@ def test_chain_disables_format_expansion() -> None:
 def test_titles_can_be_switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(titles.settings, "story_titles", False)
     assert titles.build(["двести девяносто девять рублей"], [5.0]) == ""
+
+
+def test_story_uses_its_own_scene_ceiling() -> None:
+    """Потолок сцен у story свой, а не восемь от animated-формата.
+
+    30.09 темп подняли до плана на каждые пять секунд речи — сценарист стал
+    писать по двадцать с лишним планов на минуту, и общий потолок рубил
+    исправную раскадровку: «E006: сцен 22 > 8».
+    """
+    from app import storyboard_lint
+
+    scenes = [{"text": f"реплика {i}", "image": "вид", "motion": "камера ровная",
+               "idx": i} for i in range(22)]
+    assert any(i.code == "E006" for i in storyboard_lint.lint(scenes).issues)
+    ok = storyboard_lint.lint(scenes, max_scenes=24)
+    assert not any(i.code == "E006" for i in ok.issues)

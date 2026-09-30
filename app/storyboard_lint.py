@@ -37,7 +37,12 @@ _FORBIDDEN_FACE_TERMS = (
 _MIN_DURATION_SEC = 3.0
 # Потолок одной сцены — аппаратный лимит анимации. Из storyboard.md.
 _MAX_DURATION_SEC = 25.0
-# Максимум сцен на ролик.
+# Максимум сцен на ролик — потолок ANIMATED-формата, он же значение по
+# умолчанию. У story-формата свой потолок (`settings.story_max_shots`), и он
+# выше: 30.09 темп подняли до плана на каждые пять секунд речи, сценарист стал
+# писать по двадцать с лишним планов на минуту, и общий потолок в восемь начал
+# рубить исправные раскадровки. Поэтому значение приходит параметром, а не
+# берётся из константы всеми подряд.
 _MAX_SCENES = 8
 # Базовая формула длительности (из storyboard.md): ~0.35 с/слово +1.5 с запас.
 _SEC_PER_WORD = 0.35
@@ -348,13 +353,13 @@ def _check_comparison_visualized(scenes: list[dict]) -> list[Issue]:
 
 # --- Количество сцен ---------------------------------------------------------
 
-def _check_scene_count(scenes: list[dict]) -> list[Issue]:
+def _check_scene_count(scenes: list[dict], max_scenes: int = _MAX_SCENES) -> list[Issue]:
     issues: list[Issue] = []
     n = len(scenes)
-    if n > _MAX_SCENES:
+    if n > max_scenes:
         issues.append(Issue(
             code="E006", severity="error",
-            message=f"сцен {n} > {_MAX_SCENES} (потолок для animated-формата)",
+            message=f"сцен {n} > {max_scenes}",
             scene_idx=None,
         ))
     return issues
@@ -426,7 +431,7 @@ _CHECKS_GLOBAL = (
 )
 
 
-def lint(scenes: Iterable[dict]) -> Report:
+def lint(scenes: Iterable[dict], *, max_scenes: int = _MAX_SCENES) -> Report:
     """Полная проверка раскадровки. Без сетевых вызовов и LLM.
 
     Поддерживает два формата:
@@ -455,7 +460,9 @@ def lint(scenes: Iterable[dict]) -> Report:
     normalized = [_normalize(s) for s in scenes]
     for rule in _CHECKS_GLOBAL:
         try:
-            report.issues.extend(rule(normalized))
+            report.issues.extend(
+                rule(normalized, max_scenes) if rule is _check_scene_count
+                else rule(normalized))
         except Exception as exc:  # noqa: BLE001
             report.issues.append(Issue(
                 code="E000", severity="error",

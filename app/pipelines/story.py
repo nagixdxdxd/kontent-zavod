@@ -1206,7 +1206,8 @@ async def build_story(
     # кредиты на озвучку и генерацию кадров. Поддерживает story-формат
     # (text/image/motion) и диалоговый (speech/visual_prompt).
     from dataclasses import asdict
-    sb_report = storyboard_lint.lint([asdict(s) for s in shots])
+    sb_report = storyboard_lint.lint([asdict(s) for s in shots],
+                                     max_scenes=settings.story_max_shots)
     if not sb_report.ok:
         issue_summary = "; ".join(
             f"{i.code}@{i.scene_idx}:{i.message}" for i in sb_report.errors[:5]
