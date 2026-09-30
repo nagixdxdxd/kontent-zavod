@@ -266,8 +266,17 @@ async def speak(text: str, voice_id: str, *, speaker: str | None = None,
                 garbled += voice_qc.garbled_words(current_text, words)
                 bad_nums += voice_qc.wrong_numbers(current_text, words)
                 off_script += voice_qc.off_script_words(current_text, words)
-            if dropped:
+            # Пропавшее слово блокирует дубль, только если его не услышали ОБА
+            # движка — в этом и смысл двух расшифровок. С одним движком
+            # пересечения не существует: множество пересекается само с собой, и
+            # промах единственного распознавателя становится жёстким браком.
+            # 30.09: WhisperX отвалился по деньгам, и ворота забраковали десять
+            # дублей подряд за «-рублей», пометив саму озвучку чистой.
+            if len(dropped) >= 2:
                 strange += sorted(set.intersection(*dropped))
+            elif dropped and dropped[0]:
+                logger.info("voice: движок один, пропажи {} не блокируют",
+                            " ".join(sorted(dropped[0])[:5]))
             disagree = voice_qc.asr_disagreement(heard, second)
             report = voice_qc.check(str(probe)) if not heard else voice_qc.Report()
         finally:

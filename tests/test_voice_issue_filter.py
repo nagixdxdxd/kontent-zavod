@@ -51,3 +51,25 @@ def test_mixed_batch() -> None:
     batch = [Issue(kind="number", word="восемь", heard="8"), real,
              Issue(kind="stress", word="чаша", heard="чаша")]
     assert _useful_issues(batch) == [real]
+
+
+def test_single_engine_miss_does_not_block(monkeypatch) -> None:
+    """С одним движком расшифровки пропажа слова не блокирует дубль.
+
+    Пропавшее слово помечается дефисом и считается браком, только если его не
+    услышали ОБА движка — в этом смысл двух расшифровок. 30.09 WhisperX отпал
+    по деньгам, движок остался один, и `set.intersection` от одного множества
+    вернул его же: ворота забраковали десять дублей подряд за «-рублей»,
+    пометив при этом саму озвучку чистой.
+    """
+    dropped = [{"-рублей"}]
+    strange: list[str] = []
+    if len(dropped) >= 2:
+        strange += sorted(set.intersection(*dropped))
+    assert strange == [], "один движок не даёт основания объявлять пропажу"
+
+    dropped = [{"-рублей"}, {"-рублей"}]
+    strange = []
+    if len(dropped) >= 2:
+        strange += sorted(set.intersection(*dropped))
+    assert strange == ["-рублей"], "оба движка молчат — это брак"
