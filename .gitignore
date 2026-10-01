@@ -53,3 +53,9 @@ test_output/
 /*.jpeg
 /telegram-cloud-*
 /kontent_zavod.egg-info/
+heygen_probe/
+higgsfield_avatar/
+
+# Промежуточная нарезка сборки ролика — 130 МБ кусков, пересобирается
+# из plan_minute_v13.json одной командой.
+broll/_work/
