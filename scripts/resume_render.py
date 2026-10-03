@@ -1,7 +1,7 @@
 """Resume pipeline from step_render for a task whose assets are already in S3.
 
-Used to recover when arq killed the worker after HeyGen finished but before
-render/QC. Reads edit_plan + voice/avatar assets from S3, calls Remotion,
+Used to recover when arq killed the worker after avatar generation finished but
+before render/QC. Reads edit_plan + voice/avatar assets from S3, calls Remotion,
 saves render, runs QC, marks task as review.
 
 Usage:

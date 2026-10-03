@@ -1,6 +1,6 @@
 """One-off generator for an animated scene via fal.ai text-to-video.
 
-Used to validate the approach of replacing HeyGen avatar overlays with
+Used to validate the approach of replacing avatar overlays with
 fully AI-generated character scenes. Default model: MiniMax Hailuo-02
 standard (good for two-character interactions, ~$0.45 per 6s clip).
 

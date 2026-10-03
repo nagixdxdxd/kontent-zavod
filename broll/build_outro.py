@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -57,6 +58,14 @@ def alpha_in(a: float) -> str:
 
 
 def main() -> None:
+    # Необязательно: JSON с src, out, voice, intro, title, lines — итог другого
+    # монтажа той же минуты. Без него собирается итог минуты v13.
+    global SRC, OUT, VOICE, INTRO, TITLE, LINES
+    if len(sys.argv) > 1:
+        cfg = json.loads(Path(sys.argv[1]).read_text())
+        SRC, OUT, VOICE = Path(cfg["src"]), Path(cfg["out"]), Path(cfg["voice"])
+        INTRO, TITLE = cfg["intro"], cfg["title"]
+        LINES = [tuple(x) for x in cfg["lines"]]
     if not SRC.exists():
         sys.exit("сначала broll/build_subs.py")
     work = ROOT / "broll" / "_work" / "outro"

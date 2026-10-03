@@ -17,7 +17,7 @@ from app.config import settings
 from app import scenario_lint, storyboard_lint
 from app.db.models import Asset, AssetKind, Scene, SceneStatus, Task, TaskStatus
 from app.db.session import get_session
-from app.integrations import elevenlabs, fal, heygen, higgsfield, kling, remotion, whisper
+from app.integrations import elevenlabs, fal, higgsfield, kling, remotion, whisper
 
 
 async def _generate_background(prompt: str, aspect: str) -> bytes:
@@ -271,7 +271,7 @@ async def step_generate_voice(task: Task, scenes: list[ScenePlan]) -> dict[int, 
 async def step_generate_avatar(
     task: Task, scenes: list[ScenePlan], voice_keys: dict[int, str]
 ) -> dict[int, str]:
-    """Per-scene avatar via Kling 2.1 i2v + fal lipsync (replaces HeyGen).
+    """Per-scene avatar via Kling 2.1 i2v + fal lipsync.
 
     Output contract is the same: {scene_idx: s3_key} for ``tasks/{id}/avatar_{idx}.mp4``.
     """

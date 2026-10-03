@@ -67,4 +67,4 @@ class WorkerSettings:
     functions = [process_task, rerun_from_stage]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = 4
-    job_timeout = 10800  # 3h — covers HeyGen queue stalls + first Remotion run (Chrome download)
+    job_timeout = 10800  # 3h — covers provider queue stalls + first Remotion run (Chrome download)

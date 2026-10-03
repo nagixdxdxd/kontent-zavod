@@ -181,10 +181,11 @@ def main() -> None:
             f"alpha='{alpha_expr(a, b)}':enable='between(t,{a},{b})'"
         )
 
-    src = ROOT / "minute_v13_live_gfx.mp4"
+    args = sys.argv[1:]
+    src = Path(args[0]) if args else ROOT / "minute_v13_live_gfx.mp4"
     if not src.exists():
         sys.exit("сначала broll/build_graphics.py")
-    out = ROOT / "minute_v13_subs.mp4"
+    out = Path(args[1]) if len(args) > 1 else ROOT / "minute_v13_subs.mp4"
     proc = subprocess.run([
         FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
         "-vf", ",".join(chain),

@@ -176,15 +176,7 @@ class Settings(BaseSettings):
     elevenlabs_voice_id_ambassador: str = ""
     elevenlabs_voice_id_partner: str = ""
     elevenlabs_voice_id_trainer: str = ""
-    heygen_api_key: str = ""
-    heygen_avatar_id: str = ""  # legacy / fallback avatar (личный аватар амбассадора)
-    heygen_avatar_id_ambassador: str = ""
-    heygen_avatar_id_partner: str = ""
-    heygen_avatar_id_trainer: str = ""
-    heygen_voice_id: str = "56998e7e43994a83841da3cb3f7c286b"
-    # Concurrency limits for fan-out generation. HeyGen typically caps at
-    # 2–5 parallel renders per account tier; ElevenLabs allows more.
-    heygen_concurrency: int = 5
+    # Concurrency limits for fan-out generation.
     kling_concurrency: int = 3  # fal Kling i2v throughput, conservative
     elevenlabs_concurrency: int = 4  # ElevenLabs Starter plan caps at 5 concurrent
     illustrator_concurrency: int = 6
@@ -197,15 +189,6 @@ class Settings(BaseSettings):
             "trainer": self.elevenlabs_voice_id_trainer,
         }
         return mapping.get(speaker) or self.elevenlabs_voice_id
-
-    def avatar_for(self, speaker: str) -> str:
-        """Pick a HeyGen avatar id by speaker role, with fallback."""
-        mapping = {
-            "ambassador": self.heygen_avatar_id_ambassador,
-            "partner": self.heygen_avatar_id_partner,
-            "trainer": self.heygen_avatar_id_trainer,
-        }
-        return mapping.get(speaker) or self.heygen_avatar_id
 
     # --- AI-монтажёр: сборка ролика из отснятого исходника ---
     # Транскрибация с пословными таймкодами (нужна для резов и субтитров).

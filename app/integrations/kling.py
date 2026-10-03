@@ -1,6 +1,6 @@
 """Kling 2.1 i2v + fal sync-lipsync pipeline for per-scene avatar clips.
 
-Drop-in replacement for HeyGen avatar generation. For each scene we:
+For each scene we:
   1. (once per process) generate a reference image of the speaker setting.
   2. Run Kling 2.1 image-to-video against that reference with a motion prompt.
   3. Lipsync the resulting clip to the ElevenLabs voice for the scene.

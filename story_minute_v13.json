@@ -1,0 +1,50 @@
+[
+  {
+    "text": "Ты назвал владельцу цену за килограмм, показал расчёт прибыли, но он сказал: дорого, никто не будет брать.",
+    "image": "Wide shot of a hookah lounge owner standing behind a dark wooden counter, arms folded, unconvinced, looking down at a single В Т О jar in front of him, dim warm lighting, simple wooden interior with a single assembled hookah in the background.",
+    "motion": "Static camera, owner gestures at the notebook with one hand.",
+    "product": true
+  },
+  {
+    "text": "Обычный табак: двадцать три грамма на чашу, обойдётся в двести девяносто девять рублей сырья. Вэ-Тэ-О: восемь грамм на чашу, обойдётся в двести сорок восемь рублей.",
+    "image": "Top-down view of a single matte black ceramic hookah bowl on a dark wooden table, holding a thin airy layer of finely cut dark tobacco, soft warm light from above, no packages, no labels, no other objects.",
+    "motion": "Very slow horizontal pan from left to right over the two packages, equal time on each.",
+    "product": true
+  },
+  {
+    "text": "Вэ-Тэ-О дешевле за чашу. Расход втрое меньше, поэтому себестоимость забивки ниже, чем у дешёвого табака.",
+    "image": "A single matte black ceramic hookah bowl with a gold rosette at the centre of its floor, viewed from above, packed with finely cut tobacco level with the rim, soft amber light, dark wooden table surface, no people, no other objects.",
+    "motion": "Static camera, top-down view held for the full duration.",
+    "product": true
+  },
+  {
+    "text": "С килограмма обычного табака заведение зарабатывает восемьдесят одну тысячу шестьсот рублей чистой прибыли. С килограмма Вэ-Тэ-О - двести сорок четыре тысячи.",
+    "image": "Two tall stacks of dark ceramic hookah bowls standing side by side on a dark wooden desk, one stack clearly three times taller than the other, warm desk lamp light, soft background blur, no other objects.",
+    "motion": "Static camera, the displayed number slowly increases as if being calculated.",
+    "product": true
+  },
+  {
+    "text": "Килограмм дороже. Но чаша дешевле, а чистая прибыль с килограмма втрое выше.",
+    "image": "A single small glass jar with a gold clamp lid beside three identical empty matte black ceramic bowls standing in a row on a dark wooden table, warm natural light from the left.",
+    "motion": "Static camera, light slowly shifts across the paper.",
+    "product": true
+  },
+  {
+    "text": "Из баночки двадцать грамм выходит две, иногда три чаши. С баночки вы зарабатываете от четырёх тысяч четырёхсот до шести тысяч шестисот рублей выручки.",
+    "image": "An open small glass jar of dark tobacco beside a single matte black ceramic bowl on a dark wooden table, warm overhead lighting, shallow depth of field.",
+    "motion": "Static camera, the composition suggests the jars yield the three bowls.",
+    "product": true
+  },
+  {
+    "text": "Вэ-Тэ-О не должен продаваться чаще, чем классические линейки. Его задача - вытягивать средний чек и закрывать потребности десяти, пятнадцати процентов самой платёжеспособной аудитории.",
+    "image": "Wide shot of an upscale hookah lounge interior with a few premium hookahs on polished wooden tables, warm pendant lighting, no people present, atmosphere is luxurious and quiet, leather banquettes along the walls.",
+    "motion": "Very slow pan from left to right across the empty lounge.",
+    "product": false
+  },
+  {
+    "text": "Вэ-Тэ-О. Дороже за килограмм, дешевле за чашу, втрое больше прибыли.",
+    "image": "A single small glass jar of dark tobacco with a gold clamp lid, centred on a clean wooden surface, soft warm light from above, shallow depth of field, plain dark background. Nothing else in frame: no mirrors, no screens, no other objects.",
+    "motion": "Very slow push-in toward the jar, ending on the gold medallion.",
+    "product": true
+  }
+]

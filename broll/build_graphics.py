@@ -126,7 +126,10 @@ def compare_columns(work: Path, n: int, block: dict, overlays: list[str],
 
 
 def main() -> None:
-    plan = json.loads((ROOT / "broll" / "plan_minute_v13.json").read_text())
+    # Необязательно: план, исходник и выход — для других монтажей той же минуты.
+    args = sys.argv[1:]
+    plan_path = Path(args[0]) if args else ROOT / "broll" / "plan_minute_v13.json"
+    plan = json.loads(plan_path.read_text())
     work = ROOT / "broll" / "_work" / "text"
     work.mkdir(parents=True, exist_ok=True)
 
@@ -197,10 +200,10 @@ def main() -> None:
                          f"color={GOLD}@0.9:t=fill:"
                          f"enable='between(t,{a + FADE},{b - FADE})'")
 
-    src = ROOT / "minute_v13_live.mp4"
+    src = Path(args[1]) if len(args) > 1 else ROOT / "minute_v13_live.mp4"
     if not src.exists():
         sys.exit("сначала broll/build_cut.py")
-    out = ROOT / "minute_v13_live_gfx.mp4"
+    out = Path(args[2]) if len(args) > 2 else ROOT / "minute_v13_live_gfx.mp4"
     proc = subprocess.run([
         FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
         "-vf", ",".join(chain),

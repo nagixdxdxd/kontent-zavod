@@ -59,3 +59,16 @@ higgsfield_avatar/
 # Промежуточная нарезка сборки ролика — 130 МБ кусков, пересобирается
 # из plan_minute_v13.json одной командой.
 broll/_work/
+
+# Пробы озвучки, бэкапы и прочие локальные прогоны — не код.
+/audios_*/
+/backups/
+/seed_test/
+/.mavis/
+/no_stress.txt
+*.bak-*
+.env.bak*
+/*.wav
+/*.whisper.txt
+broll/lounge/
+broll/tanker/
